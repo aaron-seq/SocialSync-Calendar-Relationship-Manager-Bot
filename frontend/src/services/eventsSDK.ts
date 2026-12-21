@@ -94,6 +94,31 @@ export class EventsSDK {
     });
   }
 
+  /**
+   * Delete an event row, which removes every occurrence of a recurring event.
+   * Pass the base row id (`EventWithContact.seriesId`), not an occurrence id.
+   */
+  static async deleteEvent(id: string): Promise<SDKResponse<void>> {
+    return telemetry.measure('EventsSDK.deleteEvent', async () => {
+      try {
+        const { data, error } = await this.client
+          .from('events')
+          .delete()
+          .eq('id', id)
+          .select('id');
+
+        if (error) throw error;
+        if (data?.length !== 1) throw new Error('Event not found or already deleted. Refresh the calendar.');
+
+        telemetry.track('event.deleted', { eventId: id });
+        return { success: true, data: undefined, error: null };
+      } catch (err) {
+        telemetry.trackError(err as Error, 'EventsSDK.deleteEvent');
+        return { success: false, data: null, error: err as Error };
+      }
+    });
+  }
+
   // --- Mappers ---
 
   private static mapDatabaseToEvent(row: any): Event {

@@ -1,0 +1,69 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventsSDK } from './eventsSDK';
+
+// Exercise the real Supabase query builder against a disposable HTTP fixture.
+vi.mock('./supabase.service', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const client = createClient('http://localhost:54321', 'test-anon-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: (...args) => fetch(...args) },
+  });
+  return { getSupabaseClient: () => client };
+});
+vi.mock('@/utils/telemetry', () => ({
+  telemetry: { measure: (_name: string, fn: () => unknown) => fn(), track: vi.fn(), trackError: vi.fn() },
+}));
+
+function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('EventsSDK.deleteEvent', () => {
+  let requests: Array<{ method: string; url: URL }>;
+  let respond: () => Response;
+
+  beforeEach(() => {
+    requests = [];
+    respond = () => json([{ id: 'base-uuid' }]);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({ method: init?.method ?? 'GET', url: new URL(String(input)) });
+      return respond();
+    }));
+  });
+
+  it('deletes the base events row by id and succeeds when exactly one row is removed', async () => {
+    const result = await EventsSDK.deleteEvent('base-uuid');
+
+    expect(result).toEqual({ success: true, data: undefined, error: null });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].method).toBe('DELETE');
+    expect(requests[0].url.pathname).toBe('/rest/v1/events');
+    expect(requests[0].url.searchParams.get('id')).toBe('eq.base-uuid');
+    expect(requests[0].url.searchParams.get('select')).toBe('id');
+  });
+
+  it('fails when no row was deleted (already gone or hidden by RLS)', async () => {
+    respond = () => json([]);
+    const result = await EventsSDK.deleteEvent('base-uuid');
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/not found|already deleted/i);
+  });
+
+  it('fails when more than one row was deleted', async () => {
+    respond = () => json([{ id: 'a' }, { id: 'b' }]);
+    const result = await EventsSDK.deleteEvent('base-uuid');
+
+    expect(result.success).toBe(false);
+  });
+
+  it('fails with the database error when the request is rejected', async () => {
+    respond = () => json({ message: 'permission denied for table events' }, 403);
+    const result = await EventsSDK.deleteEvent('base-uuid');
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('permission denied for table events');
+  });
+});
