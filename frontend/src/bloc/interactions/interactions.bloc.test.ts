@@ -79,6 +79,35 @@ describe('useInteractions', () => {
     expect(result.current.logs).toEqual([]);
   });
 
+  it("clears the previous contact's logs as soon as the selection changes", async () => {
+    const { result, rerender } = renderHook(({ id }) => useInteractions(id), { initialProps: { id: 'c1' } });
+    await waitFor(() => expect(result.current.logs).toEqual([log()]));
+
+    let finish!: () => void;
+    vi.mocked(InteractionsSDK.list).mockReturnValue(new Promise(resolve => {
+      finish = () => resolve({ success: true, data: [log({ id: 'log-b', contactId: 'c2' })], error: null });
+    }));
+    rerender({ id: 'c2' });
+
+    // Contact A's logs (with their delete buttons) must not show in B's panel.
+    expect(result.current.logs).toEqual([]);
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => { finish(); });
+    expect(result.current.logs).toEqual([log({ id: 'log-b', contactId: 'c2' })]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("does not show the previous contact's load error after the selection changes", async () => {
+    vi.mocked(InteractionsSDK.list).mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') });
+    const { result, rerender } = renderHook(({ id }) => useInteractions(id), { initialProps: { id: 'c1' } });
+    await waitFor(() => expect(result.current.error).toBe('offline'));
+
+    vi.mocked(InteractionsSDK.list).mockReturnValue(new Promise(() => {}));
+    rerender({ id: 'c2' });
+    expect(result.current.error).toBeNull();
+  });
+
   it('quick-logs with the contact default, refreshes the timeline and tells the caller', async () => {
     const onChange = vi.fn();
     const { result } = renderHook(() => useInteractions('c1', { onChange }));

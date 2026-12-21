@@ -55,6 +55,8 @@ export function platformForType(
 // =============================================================================
 
 interface InteractionsState {
+  /** The contact these logs, loading flag and error belong to. */
+  contactId: string | null;
   logs: InteractionLog[];
   isLoading: boolean;
   error: string | null;
@@ -69,7 +71,7 @@ export function useInteractions(
   contactId: string | null | undefined,
   options: { onChange?: () => void } = {}
 ) {
-  const [state, setState] = useState<InteractionsState>({ logs: [], isLoading: false, error: null });
+  const [state, setState] = useState<InteractionsState>({ contactId: null, logs: [], isLoading: false, error: null });
   // In-flight quick logs per contact id, so each contact's busy state is independent.
   const [inFlight, setInFlight] = useState<Readonly<Record<string, number>>>({});
   const startLogging = useCallback((id: string) => {
@@ -100,9 +102,9 @@ export function useInteractions(
     // Ignore a response for a contact that is no longer selected.
     if (contactIdRef.current !== id) return;
     if (result.success) {
-      setState({ logs: result.data, isLoading: false, error: null });
+      setState({ contactId: id, logs: result.data, isLoading: false, error: null });
     } else {
-      setState({ logs: [], isLoading: false, error: result.error.message });
+      setState({ contactId: id, logs: [], isLoading: false, error: result.error.message });
       logger.error('Failed to load interactions', { error: result.error });
     }
   }, []);
@@ -111,9 +113,16 @@ export function useInteractions(
     if (contactId) {
       fetchLogs(contactId);
     } else {
-      setState({ logs: [], isLoading: false, error: null });
+      setState({ contactId: null, logs: [], isLoading: false, error: null });
     }
   }, [contactId, fetchLogs]);
+
+  // Until the newly selected contact's logs arrive, show none: the previous
+  // contact's logs (with live delete buttons) must not render in its panel.
+  const selected = contactId ?? null;
+  const view = state.contactId === selected
+    ? { logs: state.logs, isLoading: state.isLoading, error: state.error }
+    : { logs: [] as InteractionLog[], isLoading: selected !== null, error: null };
 
   const afterWrite = useCallback(async (affectedContactId?: string) => {
     const current = contactIdRef.current;
@@ -168,7 +177,7 @@ export function useInteractions(
   }, [afterWrite]);
 
   return {
-    ...state,
+    ...view,
     /** True while a quick log for this contact is being saved. */
     isLogging,
     refetch: useCallback(() => (contactIdRef.current ? fetchLogs(contactIdRef.current) : Promise.resolve()), [fetchLogs]),
