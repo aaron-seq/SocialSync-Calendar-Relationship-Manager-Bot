@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { GlassCard } from '@/components/ui/glass-card';
+import { ToastContainer, useToasts } from '@/components/ui/toast';
+import { useAccount } from '@/bloc/account/account.bloc';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { useMessages } from '@/bloc/messages/messages.bloc';
-import { isLLMConfigured } from '@/services/llm.service';
-import { getUserId } from '@/services/supabase.service';
 import { calculateAverageHealth } from '@/bloc/contacts/contacts.bloc';
-import { Database, Sparkles, Bell, User, Check, X } from 'lucide-react';
+import { Database, Sparkles, Bell, User, Check, X, Download } from 'lucide-react';
 
 function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: string }) {
   return (
@@ -30,17 +30,22 @@ function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: 
 export function Settings() {
   const { contacts } = useContacts();
   const { drafts } = useMessages();
-  const [userId, setUserId] = useState<string | null>(null);
+  const { userId, llmConfigured: groqReady, isExporting, exportData } = useAccount();
+  const { toasts, addToast, dismissToast } = useToasts();
   const [permission, setPermission] = useState(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
   );
 
-  useEffect(() => {
-    getUserId().then(setUserId);
-  }, []);
-
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
-  const groqReady = isLLMConfigured();
+
+  const handleExport = async () => {
+    try {
+      await exportData();
+      addToast({ type: 'success', message: 'Export downloaded' });
+    } catch (err) {
+      addToast({ type: 'error', message: `Export failed: ${(err as Error).message}` });
+    }
+  };
 
   const requestPermission = async () => {
     if (typeof Notification === 'undefined') return;
@@ -131,9 +136,24 @@ export function Settings() {
           shared across devices.
         </p>
         <p className="text-xs text-moon-dust/60 font-mono mt-2 break-all">
-          {userId ? `User ID: ${userId}` : 'Loading…'}
+          {userId === undefined ? 'Loading…' : userId ? `User ID: ${userId}` : 'Not signed in'}
         </p>
+        <div className="mt-4 pt-4 border-t border-white/5">
+          <button
+            onClick={handleExport}
+            disabled={isExporting}
+            className="btn-neon text-sm flex items-center gap-2 disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" /> {isExporting ? 'Exporting…' : 'Export my data'}
+          </button>
+          <p className="text-xs text-moon-dust mt-2">
+            Downloads everything stored for this browser's account as a JSON file. Anonymous
+            accounts can't be recovered if browser data is cleared, so keep a copy.
+          </p>
+        </div>
       </GlassCard>
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }
