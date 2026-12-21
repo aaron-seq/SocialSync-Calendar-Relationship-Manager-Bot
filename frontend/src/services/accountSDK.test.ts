@@ -8,27 +8,45 @@ interface TableState {
   error?: { message: string } | null;
   /** Override the count PostgREST reports, to simulate truncation. */
   count?: number | null;
+  /** Simulate a server whose max-rows is lower than the page size asked for. */
+  maxRows?: number;
+  /** Simulate a page that comes back with neither data nor an error. */
+  nullData?: boolean;
 }
 
 let tables: Record<string, TableState> = {};
-const calls: { table: string; select?: unknown[]; eq: unknown[][]; range?: [number, number]; order?: unknown[] }[] = [];
+const calls: {
+  table: string;
+  select?: unknown[];
+  eq: [string, unknown][];
+  in: [string, unknown[]][];
+  range?: [number, number];
+  order?: unknown[];
+}[] = [];
 
 function builder(table: string) {
-  const call: (typeof calls)[number] = { table, eq: [] };
+  const call: (typeof calls)[number] = { table, eq: [], in: [] };
   calls.push(call);
   const chain = {
     select: vi.fn((...args: unknown[]) => { call.select = args; return chain; }),
-    eq: vi.fn((...args: unknown[]) => { call.eq.push(args); return chain; }),
+    eq: vi.fn((column: string, value: unknown) => { call.eq.push([column, value]); return chain; }),
+    in: vi.fn((column: string, values: unknown[]) => { call.in.push([column, values]); return chain; }),
     order: vi.fn((...args: unknown[]) => { call.order = args; return chain; }),
     range: vi.fn((from: number, to: number) => { call.range = [from, to]; return chain; }),
     then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
       const state = tables[table] ?? { rows: [] };
       if (state.error) return Promise.resolve({ data: null, error: state.error, count: null }).then(resolve, reject);
-      const [from, to] = call.range ?? [0, state.rows.length - 1];
+      // Apply the filters the way PostgREST would, so a row the SDK never asks
+      // for can't come back.
+      const rows = state.rows.filter(
+        r => call.eq.every(([c, v]) => r[c] === v) && call.in.every(([c, vs]) => vs.includes(r[c]))
+      );
+      const [from, to] = call.range ?? [0, rows.length - 1];
+      const end = Math.min(to + 1, from + (state.maxRows ?? Infinity));
       return Promise.resolve({
-        data: state.rows.slice(from, to + 1),
+        data: state.nullData ? null : rows.slice(from, end),
         error: null,
-        count: state.count === undefined ? state.rows.length : state.count,
+        count: state.count === undefined ? rows.length : state.count,
       }).then(resolve, reject);
     },
   };
@@ -108,7 +126,10 @@ describe('AccountSDK.exportAll', () => {
   });
 
   it('pages past the PostgREST row cap in a stable order', async () => {
-    const many = Array.from({ length: EXPORT_PAGE_SIZE + 5 }, (_, i) => ({ id: `c${String(i).padStart(5, '0')}` }));
+    const many = Array.from({ length: EXPORT_PAGE_SIZE + 5 }, (_, i) => ({
+      id: `c${String(i).padStart(5, '0')}`,
+      user_id: 'user-1',
+    }));
     tables.contacts = { rows: many };
 
     const result = await AccountSDK.exportAll();
@@ -141,6 +162,37 @@ describe('AccountSDK.exportAll', () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.message).toMatch(/events/);
+  });
+
+  it('fails when the server does not report a row count', async () => {
+    tables.user_assets = { rows: [{ id: 'a1', user_id: 'user-1' }], count: null };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(false);
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toMatch(/user_assets.*count/);
+  });
+
+  it('fails when a page comes back with no data and no error', async () => {
+    tables.user_preferences = { rows: [{ id: 'p1', user_id: 'user-1' }], nullData: true };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(false);
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toMatch(/user_preferences.*no data/);
+  });
+
+  it('fails without reading anything when looking up the user throws', async () => {
+    vi.mocked(getUserId).mockRejectedValueOnce(new Error('session expired'));
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(false);
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toBe('session expired');
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 
   it('fails without reading anything when nobody is signed in', async () => {

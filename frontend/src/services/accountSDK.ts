@@ -94,13 +94,17 @@ export class AccountSDK {
         .range(from, from + EXPORT_PAGE_SIZE - 1);
 
       if (error) throw new Error(`Could not read ${table}: ${error.message}`);
-      const page = (data ?? []) as Row[];
+      if (!data) throw new Error(`Could not read ${table}: the server returned no data`);
+      // count: 'exact' is always requested, so a missing count means the
+      // truncation check below can't be trusted.
+      if (count == null) throw new Error(`Could not read ${table}: the server did not report a row count`);
+      const page = data as Row[];
       rows.push(...page);
-      if (expected === null) expected = count ?? null;
+      if (expected === null) expected = count;
       if (page.length < EXPORT_PAGE_SIZE) break;
     }
 
-    if (expected !== null && rows.length !== expected) {
+    if (rows.length !== expected) {
       throw new Error(`Could not read all of ${table}: got ${rows.length} of ${expected} rows`);
     }
     return rows;
