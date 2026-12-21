@@ -233,6 +233,7 @@ export function Calendar() {
                         {selectedEvent.recurrenceRule && selectedEvent.recurrenceRule !== 'ONCE'
                           ? 'Deletes every occurrence of this recurring event. This cannot be undone.'
                           : 'Deletes this event. This cannot be undone.'}
+                        {' Drafts already written for it stay in the War Room.'}
                       </p>
                       <div className="flex gap-2">
                         <button

@@ -118,6 +118,12 @@ describe('Calendar delete', () => {
     expect(screen.queryByRole('heading', { name: 'Event Details' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
   });
+
+  it('says drafts written for the event are kept', async () => {
+    await openDeleteConfirm();
+
+    expect(screen.getByText(/drafts already written for it stay in the war room/i)).toBeInTheDocument();
+  });
 });
 
 describe('Calendar add', () => {
