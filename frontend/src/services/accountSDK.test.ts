@@ -145,6 +145,51 @@ describe('AccountSDK.exportAll', () => {
     for (const call of contactCalls) expect(call.order).toEqual(['id', { ascending: true }]);
   });
 
+  const userRows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `a${String(i).padStart(5, '0')}`, user_id: 'user-1' }));
+
+  it('keeps paging when the server caps pages below the page size', async () => {
+    tables.user_assets = { rows: userRows(1200), maxRows: 500 };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.assets).toEqual(tables.user_assets.rows);
+    expect(calls.filter(c => c.table === 'user_assets').map(c => c.range)).toEqual([
+      [0, EXPORT_PAGE_SIZE - 1],
+      [500, 500 + EXPORT_PAGE_SIZE - 1],
+      [1000, 1000 + EXPORT_PAGE_SIZE - 1],
+    ]);
+  });
+
+  it('stops once the reported count is reached when rows fill whole pages', async () => {
+    tables.user_assets = { rows: userRows(2 * EXPORT_PAGE_SIZE) };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.assets).toHaveLength(2 * EXPORT_PAGE_SIZE);
+    expect(calls.filter(c => c.table === 'user_assets').map(c => c.range)).toEqual([
+      [0, EXPORT_PAGE_SIZE - 1],
+      [EXPORT_PAGE_SIZE, 2 * EXPORT_PAGE_SIZE - 1],
+    ]);
+  });
+
+  it('stops at an empty page and fails if the count was not reached', async () => {
+    tables.user_assets = { rows: userRows(3), count: 5 };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/user_assets: got 3 of 5/);
+    expect(calls.filter(c => c.table === 'user_assets').map(c => c.range)).toEqual([
+      [0, EXPORT_PAGE_SIZE - 1],
+      [3, 3 + EXPORT_PAGE_SIZE - 1],
+    ]);
+  });
+
   it.each(BASE_TABLES)('fails the whole export when reading %s fails', async table => {
     tables[table] = { rows: [], error: { message: `${table} unavailable` } };
 

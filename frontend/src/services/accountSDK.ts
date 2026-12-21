@@ -39,7 +39,10 @@ export const EXPORT_TABLES: readonly { key: ExportKey; table: string; hasUserId:
   { key: 'preferences', table: 'user_preferences', hasUserId: true },
 ];
 
-/** Matches the default PostgREST max-rows, so each page comes back whole. */
+/**
+ * Rows asked for per request. Matches the default PostgREST max-rows; a lower
+ * server cap still works because paging advances by the rows returned.
+ */
 export const EXPORT_PAGE_SIZE = 1000;
 
 export class AccountSDK {
@@ -86,7 +89,11 @@ export class AccountSDK {
     const rows: Row[] = [];
     let expected: number | null = null;
 
-    for (let from = 0; ; from += EXPORT_PAGE_SIZE) {
+    // Advance by what actually came back, not by the page size asked for:
+    // the server's max-rows may be lower. Stop once the reported count is
+    // reached or a page comes back empty.
+    while (expected === null || rows.length < expected) {
+      const from = rows.length;
       let query = this.client.from(table).select('*', { count: 'exact' });
       if (userId) query = query.eq('user_id', userId);
       const { data, error, count } = await query
@@ -98,10 +105,9 @@ export class AccountSDK {
       // count: 'exact' is always requested, so a missing count means the
       // truncation check below can't be trusted.
       if (count == null) throw new Error(`Could not read ${table}: the server did not report a row count`);
-      const page = data as Row[];
-      rows.push(...page);
       if (expected === null) expected = count;
-      if (page.length < EXPORT_PAGE_SIZE) break;
+      if (data.length === 0) break;
+      rows.push(...(data as Row[]));
     }
 
     if (rows.length !== expected) {
