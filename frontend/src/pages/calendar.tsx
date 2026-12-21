@@ -35,7 +35,14 @@ export function Calendar() {
   const [isDeleting, setIsDeleting] = useState(false);
   
   const isLoading = eventsLoading || contactsLoading;
-  
+
+  // A refetch can drop the selected event (deleted elsewhere, or a delete that
+  // found no row). Close its details and any pending delete confirmation.
+  if (selectedEvent && !eventsLoading && !events.some(e => e.id === selectedEvent.id)) {
+    setSelectedEvent(null);
+    setConfirmDeleteId(null);
+  }
+
   // Calculate stats
   const upcomingEvents = events.filter(e => calculateDaysUntil(e.eventDate) >= 0);
   const eventTypeCounts = countByEventType(upcomingEvents);

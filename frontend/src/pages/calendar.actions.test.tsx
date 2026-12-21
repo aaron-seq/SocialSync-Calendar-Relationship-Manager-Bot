@@ -104,6 +104,20 @@ describe('Calendar delete', () => {
     expect(screen.queryByText('Event deleted')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Event Details' })).toBeInTheDocument();
   });
+
+  it('closes the details when a not-found delete refetches and the event is gone', async () => {
+    deleteResponse = () => {
+      eventRows = [];
+      return json([]);
+    };
+    await openDeleteConfirm();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all occurrences' }));
+
+    expect(await screen.findByText(/not found or already deleted/i)).toBeInTheDocument();
+    expect(await screen.findByText('No events yet')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Event Details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('Calendar add', () => {
