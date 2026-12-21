@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Calendar } from './calendar';
 
@@ -35,11 +35,13 @@ function json(data: unknown, status = 200) {
 
 let requests: Array<{ method: string; url: URL }>;
 let deleteResponse: () => Response;
+let insertResponse: () => Response | Promise<Response>;
 
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 6, 25, 12));
   requests = [];
   deleteResponse = () => json([{ id: yearly.id }]);
+  insertResponse = () => json({ ...yearly, id: 'new-uuid' }, 201);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
@@ -47,6 +49,7 @@ beforeEach(() => {
     if (url.pathname === '/rest/v1/contacts') return json([contact]);
     if (url.pathname === '/rest/v1/events') {
       if (method === 'DELETE') return deleteResponse();
+      if (method === 'POST') return insertResponse();
       return json([yearly]);
     }
     throw new Error('Unexpected request to ' + url.pathname);
@@ -96,5 +99,45 @@ describe('Calendar delete', () => {
     expect(await screen.findByText(/not found or already deleted/i)).toBeInTheDocument();
     expect(screen.queryByText('Event deleted')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Event Details' })).toBeInTheDocument();
+  });
+});
+
+describe('Calendar add', () => {
+  async function submitNewEvent() {
+    render(<Calendar />);
+    await screen.findAllByText('Alice anniversary');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Event' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/^Contact/), { target: { value: contact.id } });
+    fireEvent.change(within(dialog).getByLabelText(/^Event Date/), { target: { value: '2026-09-01' } });
+    fireEvent.change(within(dialog).getByLabelText('Notes'), { target: { value: 'Bring cake' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Event' }));
+    return dialog;
+  }
+
+  it('confirms the add only after the insert resolves, then closes the form', async () => {
+    let resolveInsert: (response: Response) => void = () => {};
+    insertResponse = () => new Promise(resolve => { resolveInsert = resolve; });
+    await submitNewEvent();
+
+    await waitFor(() => expect(requests.some(r => r.method === 'POST')).toBe(true));
+    expect(screen.queryByText('Event added successfully')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    resolveInsert(json({ ...yearly, id: 'new-uuid' }, 201));
+    expect(await screen.findByText('Event added successfully')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows an error, keeps the form open with its input, and does not claim success', async () => {
+    insertResponse = () => json({ message: 'insert failed' }, 500);
+    const dialog = await submitNewEvent();
+
+    expect(await screen.findByText('insert failed')).toBeInTheDocument();
+    expect(screen.queryByText('Event added successfully')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByLabelText(/^Event Date/)).toHaveValue('2026-09-01');
+    expect(within(dialog).getByLabelText('Notes')).toHaveValue('Bring cake');
+    expect(within(dialog).getByRole('button', { name: 'Add Event' })).toBeEnabled();
   });
 });

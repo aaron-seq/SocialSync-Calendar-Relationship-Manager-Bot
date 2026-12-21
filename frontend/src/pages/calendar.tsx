@@ -46,8 +46,14 @@ export function Calendar() {
     setIsFormOpen(true);
   };
   
-  const handleFormSubmit = (eventData: Omit<Event, 'id' | 'createdAt' | 'updatedAt'>) => {
-    addEvent(eventData);
+  // Rejects on failure so the form stays open with the user's input.
+  const handleFormSubmit = async (eventData: Omit<Event, 'id' | 'createdAt' | 'updatedAt'>) => {
+    try {
+      await addEvent(eventData);
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not save event' });
+      throw err;
+    }
     addToast({ type: 'success', message: 'Event added successfully' });
   };
   
