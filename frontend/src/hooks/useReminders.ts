@@ -16,10 +16,13 @@ function reminderKey(seriesId: string, eventDate: string, daysBefore: number): s
 }
 
 function wasReminded(key: string): boolean {
+  // Check the in-memory set too: when storage is full, getItem works but
+  // setItem throws, so the record only exists in the set.
+  if (remindedThisSession.has(key)) return true;
   try {
     return localStorage.getItem(key) !== null;
   } catch {
-    return remindedThisSession.has(key);
+    return false;
   }
 }
 

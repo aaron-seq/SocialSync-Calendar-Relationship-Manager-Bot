@@ -162,4 +162,18 @@ describe('reminder dedupe', () => {
 
     expect(notify).toHaveBeenCalledTimes(1);
   });
+
+  it('still dedupes when storage is full (reads work, writes throw)', () => {
+    mockEvents = [occurrence({ id: 'series-full_a', seriesId: 'series-full', eventDate: '2026-12-22', reminderDaysBefore: [1] })];
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const notify = grantNotifications();
+    const { rerender } = renderHook(() => useReminders());
+    vi.advanceTimersByTime(3 * 60 * 60 * 1000);
+    mockEvents = mockEvents.map(event => ({ ...event }));
+    rerender();
+
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
 });
