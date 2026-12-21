@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subDays } from 'date-fns';
 import { Contacts } from '@/pages/contacts';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
-import { useInteractions } from '@/bloc/interactions/interactions.bloc';
+import { InteractionNotSyncedError, useInteractions } from '@/bloc/interactions/interactions.bloc';
 import type { Contact, InteractionLog } from '@/types';
 
 vi.mock('@/bloc/contacts/contacts.bloc', async importOriginal => ({
@@ -127,6 +127,21 @@ describe('Contacts page: detailed log', () => {
     expect(await screen.findByText('Logged contact with Alex Kim')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByLabelText('Note (optional)')).not.toBeInTheDocument());
     expect(quickLog).toHaveBeenLastCalledWith(base, { interactionType: 'MESSAGE_SENT', summary: 'Asked about the move' });
+  });
+});
+
+describe('Contacts page: log saved but not synced', () => {
+  it('clears the draft and warns, so a second Save does not log twice', async () => {
+    quickLog.mockRejectedValueOnce(new InteractionNotSyncedError('l9', 'c1'));
+    renderPage();
+    fireEvent.click(screen.getByText('Alex Kim'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Asked about the move' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+
+    expect(await screen.findByText("The contact log was saved, but the contact's last-contact date was not updated.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText('Note (optional)')).not.toBeInTheDocument());
+    expect(quickLog).toHaveBeenCalledTimes(1);
   });
 });
 
