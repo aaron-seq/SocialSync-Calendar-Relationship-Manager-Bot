@@ -22,6 +22,8 @@ export interface Toast {
   type: ToastType;
   message: string;
   duration?: number;
+  /** Optional inline action, such as Undo. Clicking it also dismisses the toast. */
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastItemProps {
@@ -69,6 +71,17 @@ function ToastItem({ toast, onDismiss }: ToastItemProps) {
     >
       <Icon className="w-5 h-5 flex-shrink-0" />
       <p className="text-sm text-starlight flex-1">{toast.message}</p>
+      {toast.action && (
+        <button
+          onClick={() => {
+            toast.action?.onClick();
+            onDismiss(toast.id);
+          }}
+          className="px-2 py-1 rounded text-sm font-medium text-neon-violet hover:bg-white/10 transition-colors"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         onClick={() => onDismiss(toast.id)}
         className="p-1 rounded hover:bg-white/10 transition-colors"
