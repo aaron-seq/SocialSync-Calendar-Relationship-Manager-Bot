@@ -3,6 +3,7 @@ import { ContactsSDK } from '@/services/contactsSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
+import { sortByUrgency } from '@/utils/cadence';
 import type { Contact } from '@/types';
 
 // =============================================================================
@@ -80,7 +81,8 @@ export function useContacts() {
 
     if (result.success) {
       setState({
-        contacts: result.data,
+        // Most overdue first, from the recomputed last-contact data (B9).
+        contacts: sortByUrgency(result.data),
         isLoading: false,
         error: null,
       });

@@ -22,7 +22,9 @@ export class ContactsSDK {
         const { data, error } = await this.client
           .from('contacts')
           .select('*')
-          .order('health_score', { ascending: true }); // Prioritize low health
+          // Stable name order; the contacts bloc sorts by urgency from the
+          // recomputed values (the stored health_score can be stale).
+          .order('full_name', { ascending: true });
 
         if (error) throw error;
 
