@@ -106,6 +106,7 @@ export function EventForm({
   // Reset form when modal opens/closes or editEvent changes
   useEffect(() => {
     if (isOpen) {
+      setIsSubmitting(false);
       if (editEvent) {
         setContactId(editEvent.contactId);
         setEventType(editEvent.eventType);
@@ -196,7 +197,8 @@ export function EventForm({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      // Closing mid-save would let a late result close or mislabel a reopened form.
+      onClose={isSubmitting ? () => {} : onClose}
       title={isEditing ? 'Edit Event' : 'Add New Event'}
       maxWidth="max-w-xl"
     >

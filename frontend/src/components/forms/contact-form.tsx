@@ -84,6 +84,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
   // Reset form when modal opens/closes or editContact changes
   useEffect(() => {
     if (isOpen) {
+      setIsSubmitting(false);
       if (editContact) {
         setFullName(editContact.fullName);
         setNickname(editContact.nickname || '');
@@ -176,7 +177,8 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      // Closing mid-save would let a late result close or mislabel a reopened form.
+      onClose={isSubmitting ? () => {} : onClose}
       title={isEditing ? 'Edit Contact' : 'Add New Contact'}
       maxWidth="max-w-xl"
     >

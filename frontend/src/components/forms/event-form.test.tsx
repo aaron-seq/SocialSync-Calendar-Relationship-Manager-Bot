@@ -53,3 +53,19 @@ describe('EventForm submit', () => {
     expect(screen.getByRole('button', { name: 'Add Event' })).toBeEnabled();
   });
 });
+
+describe('EventForm closing while saving', () => {
+  it('ignores Escape until the save settles', async () => {
+    const save = deferred();
+    const onClose = vi.fn();
+    render(<EventForm isOpen onClose={onClose} onSubmit={() => save.promise} contacts={[contact]} />);
+
+    fillAndSubmit();
+    await screen.findByRole('button', { name: 'Saving...' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => save.resolve());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
