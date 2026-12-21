@@ -25,8 +25,10 @@ run -f "$here/supabase-stub.sql"
 # Apply the schema as a non-superuser owner, as on Supabase, so views run with
 # an ordinary owner's rights rather than a superuser's.
 run -c "set role schema_owner" -f "$db_dir/schema.sql" >/dev/null
+run -f "$here/catalog-checks.sql"
 for migration in "$db_dir"/migrations/*.sql; do
   [ -e "$migration" ] || continue
   run -c "set role schema_owner" -f "$migration" >/dev/null
 done
+run -f "$here/catalog-checks.sql"
 run -f "$here/rls-smoke.sql"
