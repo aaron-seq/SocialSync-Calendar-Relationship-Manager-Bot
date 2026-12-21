@@ -28,8 +28,7 @@ export class ContactsSDK {
 
         if (error) throw error;
 
-        // Map database naming to frontend camelCase if needed
-        // Assuming types match or using a mapper
+        // Map snake_case rows to the camelCase Contact type
         const contacts: Contact[] = data.map(this.mapDatabaseToContact);
 
         return { success: true, data: contacts, error: null };
