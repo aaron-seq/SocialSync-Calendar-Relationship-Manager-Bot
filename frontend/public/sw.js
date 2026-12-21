@@ -1,5 +1,4 @@
-// Bumping the name makes the activate handler delete older caches, including
-// v1, which also held API responses.
+// Bumping the name makes the activate handler delete older caches.
 const CACHE_NAME = 'socialsync-v2';
 const ASSETS_TO_CACHE = [
   '/',
@@ -9,9 +8,9 @@ const ASSETS_TO_CACHE = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(ASSETS_TO_CACHE))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -50,7 +49,7 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
 });
 
