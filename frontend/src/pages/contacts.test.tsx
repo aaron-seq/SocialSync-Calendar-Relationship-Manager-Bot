@@ -111,6 +111,25 @@ describe('Contacts page: touchpoint log', () => {
   });
 });
 
+describe('Contacts page: detailed log', () => {
+  it('keeps the note when the save fails and clears it once a retry succeeds', async () => {
+    quickLog.mockRejectedValueOnce(new Error('Network down'));
+    renderPage();
+    fireEvent.click(screen.getByText('Alex Kim'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Asked about the move' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+
+    expect(await screen.findByText('Network down')).toBeInTheDocument();
+    expect(screen.getByLabelText('Note (optional)')).toHaveValue('Asked about the move');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+    expect(await screen.findByText('Logged contact with Alex Kim')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText('Note (optional)')).not.toBeInTheDocument());
+    expect(quickLog).toHaveBeenLastCalledWith(base, { interactionType: 'MESSAGE_SENT', summary: 'Asked about the move' });
+  });
+});
+
 describe('Contacts page: cadence', () => {
   it('shows a due chip on each row and the cadence in the detail panel', () => {
     const recent = { ...base, lastInteractionDate: subDays(new Date(), 40).toISOString() };

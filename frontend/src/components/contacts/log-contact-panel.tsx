@@ -11,7 +11,11 @@ interface LogContactPanelProps {
   /** Describes what a one-tap log records, e.g. "Message sent via SMS". */
   defaultLabel: string;
   defaultType?: InteractionType;
-  onLog: (options?: { interactionType: InteractionType; summary?: string }) => void;
+  /**
+   * Saves a log. Resolves true once it is saved; the details form resets only
+   * then, and keeps the draft when it resolves false or rejects.
+   */
+  onLog: (options?: { interactionType: InteractionType; summary?: string }) => Promise<boolean>;
   isLogging?: boolean;
 }
 
@@ -31,7 +35,7 @@ export function LogContactPanel({ defaultLabel, defaultType = 'MESSAGE_SENT', on
       <button
         type="button"
         className="w-full btn-neon flex items-center justify-center gap-2"
-        onClick={() => onLog()}
+        onClick={() => { void onLog().catch(() => false); }}
         disabled={isLogging}
       >
         {isLogging ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
@@ -77,9 +81,9 @@ export function LogContactPanel({ defaultLabel, defaultType = 'MESSAGE_SENT', on
               type="button"
               className="flex-1 btn-neon-solid text-sm"
               disabled={isLogging}
-              onClick={() => {
-                onLog({ interactionType, summary: summary.trim() || undefined });
-                reset();
+              onClick={async () => {
+                const saved = await onLog({ interactionType, summary: summary.trim() || undefined }).catch(() => false);
+                if (saved) reset();
               }}
             >
               Save log

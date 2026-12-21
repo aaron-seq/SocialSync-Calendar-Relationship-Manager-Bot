@@ -134,7 +134,8 @@ export function Contacts() {
     }
   };
   
-  const handleQuickLog = async (contact: Contact, options?: QuickLogOptions) => {
+  /** Resolves true when the log was saved; failures are shown as a toast. */
+  const handleQuickLog = async (contact: Contact, options?: QuickLogOptions): Promise<boolean> => {
     try {
       const log = await interactions.quickLog(contact, options);
       addToast({
@@ -143,8 +144,10 @@ export function Contacts() {
         duration: 8000,
         action: { label: 'Undo', onClick: () => { void handleUndoLog(log.id); } },
       });
+      return true;
     } catch (err) {
       addToast({ type: 'error', message: (err as Error).message || 'Could not log contact' });
+      return false;
     }
   };
 
@@ -485,7 +488,7 @@ export function Contacts() {
                     key={selectedContact.id}
                     defaultLabel={describeDefaultLog(selectedContact)}
                     defaultType={defaultInteractionFor(selectedContact).interactionType}
-                    onLog={(options) => { void handleQuickLog(selectedContact, options); }}
+                    onLog={(options) => handleQuickLog(selectedContact, options)}
                     isLogging={interactions.isLogging(selectedContact.id)}
                   />
                   <InteractionTimeline

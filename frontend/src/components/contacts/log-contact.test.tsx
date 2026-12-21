@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LogContactButton } from '@/components/contacts/log-contact-button';
 import { LogContactPanel } from '@/components/contacts/log-contact-panel';
@@ -25,22 +25,48 @@ describe('LogContactButton', () => {
 
 describe('LogContactPanel', () => {
   it('logs the default in one tap', () => {
-    const onLog = vi.fn();
+    const onLog = vi.fn().mockResolvedValue(true);
     render(<LogContactPanel defaultLabel="Message sent via SMS" onLog={onLog} />);
     expect(screen.getByText('Message sent via SMS, today')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log contact' }));
     expect(onLog).toHaveBeenCalledWith();
   });
 
-  it('logs a chosen type with a note, then resets', () => {
-    const onLog = vi.fn();
+  it('logs a chosen type with a note, then resets once the save succeeds', async () => {
+    let finish!: (saved: boolean) => void;
+    const onLog = vi.fn(() => new Promise<boolean>(resolve => { finish = resolve; }));
     render(<LogContactPanel defaultLabel="Message sent via SMS" onLog={onLog} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'CALL' } });
     fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Talked about the trip' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
     expect(onLog).toHaveBeenCalledWith({ interactionType: 'CALL', summary: 'Talked about the trip' });
+
+    // Not reset while the save is still in flight.
+    expect(screen.getByLabelText('Note (optional)')).toHaveValue('Talked about the trip');
+
+    await act(async () => { finish(true); });
     expect(screen.queryByLabelText('Type')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    expect(screen.getByLabelText('Type')).toHaveValue('MESSAGE_SENT');
+    expect(screen.getByLabelText('Note (optional)')).toHaveValue('');
+  });
+
+  it.each([
+    ['reports it was not saved', () => Promise.resolve(false)],
+    ['rejects', () => Promise.reject(new Error('offline'))],
+  ])('keeps the draft open when the save %s', async (_label, impl) => {
+    const onLog = vi.fn(impl);
+    render(<LogContactPanel defaultLabel="Message sent via SMS" onLog={onLog} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'MEETING' } });
+    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'Coffee' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+    await waitFor(() => expect(onLog).toHaveBeenCalledOnce());
+    await act(async () => {});
+
+    expect(screen.getByLabelText('Type')).toHaveValue('MEETING');
+    expect(screen.getByLabelText('Note (optional)')).toHaveValue('Coffee');
   });
 
   it('disables actions while saving', () => {
