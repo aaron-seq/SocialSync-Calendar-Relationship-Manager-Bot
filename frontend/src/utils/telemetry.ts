@@ -28,7 +28,18 @@ async function measure<T>(name: string, fn: () => Promise<T>, properties?: Prope
 }
 
 function trackError(error: Error, context: string, properties?: Properties) {
-  logger.error(`Error in ${context}`, { ...properties, name: error.name, message: error.message, stack: error.stack });
+  // Supabase errors are plain objects with a code and hint (for example 42501
+  // for a row-level security denial). Keep those; leave out `details`, which
+  // can quote row values.
+  const { code, hint } = error as Error & { code?: unknown; hint?: unknown };
+  logger.error(`Error in ${context}`, {
+    ...properties,
+    name: error.name,
+    message: error.message,
+    ...(code ? { code } : {}),
+    ...(hint ? { hint } : {}),
+    stack: error.stack,
+  });
 }
 
 export const telemetry = { track, trackDuration, measure, trackError };
