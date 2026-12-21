@@ -76,6 +76,7 @@ export function Contacts() {
   
   const handleFormSubmit = async (contactData: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'>) => {
     // Await before reporting success — these hit the network and can fail.
+    // Rethrow on failure so the form stays open with the user's input.
     try {
       if (editingContact) {
         await updateContact(editingContact.id, contactData);
@@ -90,6 +91,7 @@ export function Contacts() {
       }
     } catch (err) {
       addToast({ type: 'error', message: (err as Error).message || 'Could not save contact' });
+      throw err;
     }
   };
 
