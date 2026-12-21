@@ -10,10 +10,10 @@ import { differenceInDays, parseISO } from 'date-fns';
  * - Higher intimacy levels decay faster (require more frequent contact)
  * - Penalties for "ghosting" or missed scheduled events (not implemented yet)
  */
-export function calculateHealthScore(contact: Contact): number {
+export function calculateHealthScore(contact: Contact, now: Date = new Date()): number {
   if (!contact.lastInteractionDate) return 50; // Neutral start
   
-  const daysSince = differenceInDays(new Date(), parseISO(contact.lastInteractionDate));
+  const daysSince = differenceInDays(now, parseISO(contact.lastInteractionDate));
   const intimacy = contact.intimacyLevel || 5;
   
   // Ideal frequency in days based on intimacy (1-10)
@@ -35,8 +35,8 @@ export function calculateHealthScore(contact: Contact): number {
  * Calculates risk of ghosting (0.0 - 1.0).
  * High score = high risk that the contact is ghosting the user.
  */
-export function calculateGhostingRisk(contact: Contact): number {
-  const health = calculateHealthScore(contact);
+export function calculateGhostingRisk(contact: Contact, now: Date = new Date()): number {
+  const health = calculateHealthScore(contact, now);
   
   // Inverse of health, but weighted
   let risk = (100 - health) / 100;
