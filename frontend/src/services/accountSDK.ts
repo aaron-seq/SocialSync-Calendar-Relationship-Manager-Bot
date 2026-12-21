@@ -26,18 +26,24 @@ export interface AccountExport {
 
 type ExportKey = Exclude<keyof AccountExport, 'format' | 'version' | 'exportedAt'>;
 
+type Filter = { column: string; eq: string } | { column: string; in: string[] };
+
 /**
- * Base tables to export. `hasUserId` adds an explicit `user_id` filter on top
- * of RLS; the other tables are scoped by RLS through their contact.
+ * Base tables to export. Every read is filtered in the query as well as by
+ * RLS: `user` tables by `user_id`, `contact` tables by the ids of the user's
+ * own contacts (which are read first, filtered by `user_id`).
  */
-export const EXPORT_TABLES: readonly { key: ExportKey; table: string; hasUserId: boolean }[] = [
-  { key: 'contacts', table: 'contacts', hasUserId: true },
-  { key: 'events', table: 'events', hasUserId: false },
-  { key: 'interactions', table: 'interaction_logs', hasUserId: false },
-  { key: 'drafts', table: 'message_queue', hasUserId: false },
-  { key: 'assets', table: 'user_assets', hasUserId: true },
-  { key: 'preferences', table: 'user_preferences', hasUserId: true },
+export const EXPORT_TABLES: readonly { key: ExportKey; table: string; scope: 'user' | 'contact' }[] = [
+  { key: 'contacts', table: 'contacts', scope: 'user' },
+  { key: 'events', table: 'events', scope: 'contact' },
+  { key: 'interactions', table: 'interaction_logs', scope: 'contact' },
+  { key: 'drafts', table: 'message_queue', scope: 'contact' },
+  { key: 'assets', table: 'user_assets', scope: 'user' },
+  { key: 'preferences', table: 'user_preferences', scope: 'user' },
 ];
+
+/** Contact ids per `contact_id=in.(...)` request, to keep request URLs short. */
+export const EXPORT_ID_CHUNK_SIZE = 100;
 
 /**
  * Rows asked for per request. Matches the default PostgREST max-rows; a lower
@@ -61,12 +67,21 @@ export class AccountSDK {
         const userId = await getUserId();
         if (!userId) throw new Error('Not signed in');
 
+        const userFilter: Filter = { column: 'user_id', eq: userId };
+        const contacts = await this.readAll('contacts', userFilter);
+        const contactIds = contacts.map(c => c.id as string);
+
         const results = await Promise.all(
-          EXPORT_TABLES.map(async ({ key, table, hasUserId }) =>
-            [key, await this.readAll(table, hasUserId ? userId : null)] as const
+          EXPORT_TABLES.filter(t => t.key !== 'contacts').map(async ({ key, table, scope }) =>
+            [
+              key,
+              scope === 'user'
+                ? await this.readAll(table, userFilter)
+                : await this.readByContact(table, contactIds),
+            ] as const
           )
         );
-        const tables = Object.fromEntries(results) as Record<ExportKey, Row[]>;
+        const tables = { contacts, ...Object.fromEntries(results) } as Record<ExportKey, Row[]>;
 
         return {
           success: true,
@@ -85,7 +100,24 @@ export class AccountSDK {
     });
   }
 
-  private static async readAll(table: string, userId: string | null): Promise<Row[]> {
+  /**
+   * Read the rows of a contact-scoped table for the given contacts, a chunk
+   * of ids at a time. Rows for anyone else's contacts are never requested.
+   */
+  private static async readByContact(table: string, contactIds: string[]): Promise<Row[]> {
+    const rows: Row[] = [];
+    for (let i = 0; i < contactIds.length; i += EXPORT_ID_CHUNK_SIZE) {
+      const ids = contactIds.slice(i, i + EXPORT_ID_CHUNK_SIZE);
+      rows.push(...(await this.readAll(table, { column: 'contact_id', in: ids })));
+    }
+    return rows;
+  }
+
+  /**
+   * Read every row matching `filter`, page by page, and check the total
+   * against the count the server reports.
+   */
+  private static async readAll(table: string, filter: Filter): Promise<Row[]> {
     const rows: Row[] = [];
     let expected: number | null = null;
 
@@ -94,9 +126,9 @@ export class AccountSDK {
     // reached or a page comes back empty.
     while (expected === null || rows.length < expected) {
       const from = rows.length;
-      let query = this.client.from(table).select('*', { count: 'exact' });
-      if (userId) query = query.eq('user_id', userId);
-      const { data, error, count } = await query
+      const query = this.client.from(table).select('*', { count: 'exact' });
+      const filtered = 'eq' in filter ? query.eq(filter.column, filter.eq) : query.in(filter.column, filter.in);
+      const { data, error, count } = await filtered
         .order('id', { ascending: true })
         .range(from, from + EXPORT_PAGE_SIZE - 1);
 

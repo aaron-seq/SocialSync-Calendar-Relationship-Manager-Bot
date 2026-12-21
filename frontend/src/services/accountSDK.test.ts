@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AccountSDK, EXPORT_PAGE_SIZE, EXPORT_TABLES } from './accountSDK';
+import { AccountSDK, EXPORT_ID_CHUNK_SIZE, EXPORT_PAGE_SIZE, EXPORT_TABLES } from './accountSDK';
 import { getUserId } from './supabase.service';
 
 type Row = Record<string, unknown>;
@@ -111,18 +111,104 @@ describe('AccountSDK.exportAll', () => {
     expect(EXPORT_TABLES.map(t => t.table).sort()).toEqual([...BASE_TABLES].sort());
   });
 
+  const CONTACT_TABLES = ['events', 'interaction_logs', 'message_queue'];
+
   it('filters by the signed-in user where the table has a user_id column', async () => {
     await AccountSDK.exportAll();
     for (const table of ['contacts', 'user_assets', 'user_preferences']) {
-      for (const call of calls.filter(c => c.table === table)) {
-        expect(call.eq).toContainEqual(['user_id', 'user-1']);
+      const tableCalls = calls.filter(c => c.table === table);
+      expect(tableCalls.length).toBeGreaterThan(0);
+      for (const call of tableCalls) expect(call.eq).toContainEqual(['user_id', 'user-1']);
+    }
+  });
+
+  it("filters the other tables by the user's own contact ids, not by RLS alone", async () => {
+    await AccountSDK.exportAll();
+    for (const table of CONTACT_TABLES) {
+      const tableCalls = calls.filter(c => c.table === table);
+      expect(tableCalls.length).toBeGreaterThan(0);
+      for (const call of tableCalls) {
+        expect(call.in).toEqual([['contact_id', ['c1']]]);
+        expect(call.order).toEqual(['id', { ascending: true }]);
       }
     }
-    for (const table of ['events', 'interaction_logs', 'message_queue']) {
-      for (const call of calls.filter(c => c.table === table)) {
-        expect(call.eq).toEqual([]);
-      }
+  });
+
+  it("never requests rows for another user's contacts, so they can't appear", async () => {
+    tables.contacts.rows.push({ id: 'c2', user_id: 'user-2', full_name: 'Not mine' });
+    for (const table of CONTACT_TABLES) tables[table].rows.push({ id: `${table}-x`, contact_id: 'c2' });
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.contacts.map(c => c.id)).toEqual(['c1']);
+    expect(result.data.events.map(r => r.id)).toEqual(['e1']);
+    expect(result.data.interactions.map(r => r.id)).toEqual(['i1']);
+    expect(result.data.drafts.map(r => r.id)).toEqual(['m1']);
+    for (const call of calls.filter(c => CONTACT_TABLES.includes(c.table))) {
+      expect(call.in.flatMap(([, ids]) => ids)).not.toContain('c2');
     }
+  });
+
+  it('returns empty contact-scoped tables without querying them when there are no contacts', async () => {
+    tables.contacts = { rows: [] };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data).toMatchObject({ contacts: [], events: [], interactions: [], drafts: [] });
+    expect(calls.filter(c => CONTACT_TABLES.includes(c.table))).toEqual([]);
+  });
+
+  it('asks for contact ids in chunks and combines the results', async () => {
+    const n = 2 * EXPORT_ID_CHUNK_SIZE + 50;
+    const ids = Array.from({ length: n }, (_, i) => `c${String(i).padStart(5, '0')}`);
+    tables.contacts = { rows: ids.map(id => ({ id, user_id: 'user-1' })) };
+    tables.events = { rows: ids.map(id => ({ id: `e-${id}`, contact_id: id })) };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.events).toEqual(tables.events.rows);
+    const eventCalls = calls.filter(c => c.table === 'events');
+    expect(eventCalls.map(c => c.in)).toEqual([
+      [['contact_id', ids.slice(0, EXPORT_ID_CHUNK_SIZE)]],
+      [['contact_id', ids.slice(EXPORT_ID_CHUNK_SIZE, 2 * EXPORT_ID_CHUNK_SIZE)]],
+      [['contact_id', ids.slice(2 * EXPORT_ID_CHUNK_SIZE)]],
+    ]);
+    for (const call of eventCalls) expect(call.range).toEqual([0, EXPORT_PAGE_SIZE - 1]);
+  });
+
+  it('pages within a chunk of contact ids', async () => {
+    tables.events = {
+      rows: Array.from({ length: 1200 }, (_, i) => ({ id: `e${String(i).padStart(5, '0')}`, contact_id: 'c1' })),
+      maxRows: 500,
+    };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.events).toHaveLength(1200);
+    const eventCalls = calls.filter(c => c.table === 'events');
+    expect(eventCalls.map(c => c.range)).toEqual([
+      [0, EXPORT_PAGE_SIZE - 1],
+      [500, 500 + EXPORT_PAGE_SIZE - 1],
+      [1000, 1000 + EXPORT_PAGE_SIZE - 1],
+    ]);
+    for (const call of eventCalls) expect(call.in).toEqual([['contact_id', ['c1']]]);
+  });
+
+  it('checks the row count of each chunk', async () => {
+    tables.interaction_logs = { rows: [{ id: 'i1', contact_id: 'c1' }], count: 2 };
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/interaction_logs: got 1 of 2/);
   });
 
   it('pages past the PostgREST row cap in a stable order', async () => {
