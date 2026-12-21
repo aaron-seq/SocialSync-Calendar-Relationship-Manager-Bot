@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ContactsSDK } from '@/services/contactsSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
@@ -84,11 +84,16 @@ export function useContacts() {
     error: null,
   });
 
+  // Only the first load shows the loading state. Later refetches (after a
+  // write or a realtime event) keep the current list on screen.
+  const hasLoadedRef = useRef(false);
+
   const fetchContacts = useCallback(async () => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current, error: null }));
     
     // Use SDK
     const result = await ContactsSDK.getContacts();
+    hasLoadedRef.current = true;
 
     if (result.success) {
       setState({

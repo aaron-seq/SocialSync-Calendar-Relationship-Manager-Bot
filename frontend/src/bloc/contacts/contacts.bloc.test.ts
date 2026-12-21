@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { subDays } from 'date-fns';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
@@ -34,4 +34,20 @@ it('reports a load failure', async () => {
   const { result } = renderHook(() => useContacts());
   await waitFor(() => expect(result.current.error).toBe('down'));
   expect(result.current.contacts).toEqual([]);
+});
+
+it('refetches in the background without returning to the loading state', async () => {
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [person('Ann', 1)], error: null });
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+  let finish!: () => void;
+  vi.mocked(ContactsSDK.getContacts).mockReturnValue(new Promise(resolve => {
+    finish = () => resolve({ success: true, data: [person('Ann', 0), person('Ben', 2)], error: null });
+  }));
+  act(() => { void result.current.refetch(); });
+  expect(result.current.isLoading).toBe(false);
+  expect(result.current.contacts).toHaveLength(1);
+  await act(async () => { finish(); });
+  expect(result.current.contacts).toHaveLength(2);
 });
