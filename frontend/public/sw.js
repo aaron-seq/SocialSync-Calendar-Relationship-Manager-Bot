@@ -1,4 +1,5 @@
-const CACHE_NAME = 'socialsync-v1';
+// Bumping the name makes the activate handler delete older caches.
+const CACHE_NAME = 'socialsync-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -7,25 +8,28 @@ const ASSETS_TO_CACHE = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(ASSETS_TO_CACHE))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network first, falling back to cache strategy
-  // Only cache GET requests
+  // Network first, falling back to cache. Only this app's own files are cached:
+  // cross-origin requests (Supabase, Groq) hold personal data and are left to
+  // the browser untouched.
   if (event.request.method !== 'GET') return;
+  if (new URL(event.request.url).origin !== self.location.origin) return;
 
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Clone response to cache it
-        const responseClone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, responseClone);
-        });
+        if (response.ok && response.type === 'basic') {
+          const responseClone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(event.request, responseClone);
+          });
+        }
         return response;
       })
       .catch(() => {
@@ -45,7 +49,7 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
 });
 

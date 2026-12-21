@@ -103,3 +103,22 @@ jobs:
           name: dist
           path: frontend/dist
           retention-days: 7
+
+  database:
+    name: Database RLS smoke test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # ubuntu-latest ships PostgreSQL server binaries; the script starts a
+      # throwaway cluster, applies schema.sql and migrations, and checks that
+      # one user cannot read another user's rows.
+      - name: Run smoke test
+        run: |
+          PG_BIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
+          test -n "$PG_BIN" || { echo "PostgreSQL server binaries not found"; exit 1; }
+          PATH="$PG_BIN:$PATH" bash database/tests/rls-smoke.sh
