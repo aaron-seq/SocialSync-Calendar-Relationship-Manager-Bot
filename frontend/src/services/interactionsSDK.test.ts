@@ -315,3 +315,110 @@ describe('InteractionsSDK.remove', () => {
     expect(contactUpdates()).toHaveLength(0);
   });
 });
+
+// -----------------------------------------------------------------------------
+// Undo restores what the contact had before the log, even with no log behind it.
+// A small stateful fake: one contact row plus its interaction_logs.
+// -----------------------------------------------------------------------------
+
+describe('InteractionsSDK log then undo', () => {
+  const PRIOR = '2026-11-01T00:00:00+00:00';
+  let contactDate: string | null;
+  let logs: { id: string; contact_id: string; interaction_type: string; interaction_date: string }[];
+
+  const passesGuard = (orFilter: unknown): boolean => {
+    if (orFilter === undefined) return true;
+    return String(orFilter).split(',').some(part => {
+      if (part === 'last_interaction_date.is.null') return contactDate === null;
+      const m = /^last_interaction_date\.(lt|lte)\."(.+)"$/.exec(part);
+      if (!m || contactDate === null) return false;
+      const [current, bound] = [Date.parse(contactDate), Date.parse(m[2])];
+      return m[1] === 'lt' ? current < bound : current <= bound;
+    });
+  };
+
+  beforeEach(() => {
+    contactDate = PRIOR;
+    logs = [];
+    respond = q => {
+      if (isInsert(q)) {
+        const input = argOf(q, 'insert') as { interaction_type: string; interaction_date: string };
+        const inserted = { id: `log-${logs.length + 1}`, contact_id: 'c1', ...input };
+        logs.push(inserted);
+        return { data: row(inserted), error: null };
+      }
+      if (isNewestLookup(q)) {
+        const newest = logs
+          .filter(l => l.interaction_type !== 'NOTE')
+          .sort((a, b) => Date.parse(b.interaction_date) - Date.parse(a.interaction_date))[0];
+        return { data: newest ? [{ interaction_date: newest.interaction_date }] : [], error: null };
+      }
+      if (isDelete(q)) {
+        const id = q.calls.find(c => c.method === 'eq' && c.args[0] === 'id')?.args[1];
+        const gone = logs.filter(l => l.id === id);
+        logs = logs.filter(l => l.id !== id);
+        return { data: gone, error: null };
+      }
+      if (q.table === 'contacts' && has(q, 'update')) {
+        if (passesGuard(argOf(q, 'or'))) {
+          contactDate = (argOf(q, 'update') as { last_interaction_date: string | null }).last_interaction_date;
+        }
+        return { data: null, error: null };
+      }
+      if (q.table === 'contacts') return { data: { last_interaction_date: contactDate }, error: null };
+      return { data: null, error: null };
+    };
+  });
+
+  it('reports the last-contact date from before the log', async () => {
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    expect(result.success).toBe(true);
+    expect(result.data?.previousLastInteractionDate).toBe(PRIOR);
+    expect(contactDate).toBe('2026-12-20T10:00:00.000Z');
+  });
+
+  it('restores a date that had no log behind it when the log is undone', async () => {
+    const logged = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    const undone = await InteractionsSDK.remove(logged.data!.id, { restoreTo: logged.data!.previousLastInteractionDate });
+    expect(undone.success).toBe(true);
+    expect(contactDate).toBe(PRIOR);
+  });
+
+  it('restores the newer of the remaining touchpoints and the previous date', async () => {
+    logs.push({ id: 'old', contact_id: 'c1', interaction_type: 'MEETING', interaction_date: '2026-11-15T09:00:00.000Z' });
+    contactDate = '2026-11-15T09:00:00.000Z';
+    const logged = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    // The previous date is older than the remaining log, so the log wins.
+    await InteractionsSDK.remove(logged.data!.id, { restoreTo: PRIOR });
+    expect(contactDate).toBe('2026-11-15T09:00:00.000Z');
+  });
+
+  it('does not move the date back past a newer value set since the log', async () => {
+    const logged = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    // Something else moved the date on since this log was saved.
+    contactDate = '2026-12-21T08:00:00.000Z';
+    await InteractionsSDK.remove(logged.data!.id, { restoreTo: logged.data!.previousLastInteractionDate });
+    expect(contactDate).toBe('2026-12-21T08:00:00.000Z');
+  });
+
+  it('still recomputes from the remaining logs when removed without restoreTo', async () => {
+    const logged = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    await InteractionsSDK.remove(logged.data!.id);
+    expect(contactDate).toBeNull();
+  });
+
+  it('does not read the contact for a NOTE', async () => {
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'NOTE', summary: 'Likes jazz' });
+    expect(result.data?.previousLastInteractionDate).toBeUndefined();
+    expect(queries.some(q => q.table === 'contacts')).toBe(false);
+  });
+
+  it('logs normally with an unknown previous date when the contact read fails', async () => {
+    const base = respond;
+    respond = q => (q.table === 'contacts' && !has(q, 'update') ? { data: null, error: new Error('read failed') } : base(q));
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    expect(result.success).toBe(true);
+    expect(result.data?.previousLastInteractionDate).toBeUndefined();
+    expect(contactDate).toBe('2026-12-20T10:00:00.000Z');
+  });
+});

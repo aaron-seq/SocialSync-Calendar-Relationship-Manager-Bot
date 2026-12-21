@@ -194,6 +194,38 @@ describe('useInteractions', () => {
     expect(onChange).toHaveBeenCalledOnce();
   });
 
+  it('undo restores the last-contact date from before the log', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({
+      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: '2026-11-01T00:00:00+00:00' }, error: null,
+    });
+    const { result } = renderHook(() => useInteractions('c1'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => { await result.current.quickLog(contact); });
+    await act(async () => { await result.current.undo('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2', { restoreTo: '2026-11-01T00:00:00+00:00' });
+  });
+
+  it('undo restores a null date from before the log', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({
+      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: null }, error: null,
+    });
+    const { result } = renderHook(() => useInteractions(null));
+    await act(async () => { await result.current.quickLog(contact); });
+    await act(async () => { await result.current.undo('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2', { restoreTo: null });
+  });
+
+  it('deleting a log from the timeline recomputes from the remaining logs', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({
+      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: '2026-11-01T00:00:00+00:00' }, error: null,
+    });
+    const { result } = renderHook(() => useInteractions('c1'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => { await result.current.quickLog(contact); });
+    await act(async () => { await result.current.remove('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2');
+  });
+
   it('throws when removing fails', async () => {
     vi.mocked(InteractionsSDK.remove).mockResolvedValue({ success: false, data: null, error: new Error('gone') });
     const { result } = renderHook(() => useInteractions('c1'));

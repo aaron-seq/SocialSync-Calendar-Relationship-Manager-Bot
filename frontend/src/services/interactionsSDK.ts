@@ -10,11 +10,16 @@
  *   the later date; the update is also guarded in the WHERE clause).
  * - Removing a log recomputes the date from the remaining touchpoints, or
  *   clears it when none are left.
+ * - Undoing a log (remove with `restoreTo`) puts back the newer of the
+ *   remaining touchpoints and the date from before the log, so a date with no
+ *   log behind it survives log + Undo. It is guarded too: it only applies while
+ *   the contact's date is still no later than the removed log's.
  *
  * Summaries are personal notes. They are never added to LLM prompts:
  * llm.service.ts and messagesSDK.ts must not read this table.
  */
 
+import { isAfter, parseISO } from 'date-fns';
 import { getSupabaseClient } from './supabase.service';
 import { telemetry } from '@/utils/telemetry';
 import type { SDKResponse } from './contactsSDK';
@@ -27,6 +32,24 @@ export interface LogInteractionInput {
   summary?: string;
   /** Defaults to now. */
   interactionDate?: Date | string;
+}
+
+/** A saved log, plus what log() needs to undo it. */
+export interface LoggedInteraction extends InteractionLog {
+  /**
+   * The contact's last_interaction_date just before this log was applied
+   * (null when it had none). Undefined for a NOTE, or when it could not be read.
+   */
+  previousLastInteractionDate?: string | null;
+}
+
+export interface RemoveInteractionOptions {
+  /**
+   * Undo: restore the newer of the remaining touchpoints and this date
+   * (from LoggedInteraction.previousLastInteractionDate), instead of
+   * recomputing from the remaining logs alone.
+   */
+  restoreTo?: string | null;
 }
 
 interface InteractionLogRow {
@@ -93,7 +116,7 @@ export class InteractionsSDK {
   }
 
   /** Records a touchpoint (or a note) and advances the contact's last-contact date. */
-  static async log(input: LogInteractionInput): Promise<SDKResponse<InteractionLog>> {
+  static async log(input: LogInteractionInput): Promise<SDKResponse<LoggedInteraction>> {
     return telemetry.measure('InteractionsSDK.log', async () => {
       try {
         const date = input.interactionDate ?? new Date();
@@ -112,9 +135,10 @@ export class InteractionsSDK {
           .single();
 
         if (error) throw error;
-        const log = mapRowToLog(data as InteractionLogRow);
+        const log: LoggedInteraction = mapRowToLog(data as InteractionLogRow);
 
         if (input.interactionType !== NOTE) {
+          log.previousLastInteractionDate = await this.readLastInteraction(input.contactId);
           try {
             await this.advanceLastInteraction(input.contactId);
           } catch (syncError) {
@@ -139,28 +163,42 @@ export class InteractionsSDK {
     });
   }
 
-  /** Deletes one log and recomputes the contact's last-contact date. */
-  static async remove(id: string): Promise<SDKResponse<void>> {
+  /**
+   * Deletes one log and recomputes the contact's last-contact date. Pass
+   * `restoreTo` to undo a log just made; see RemoveInteractionOptions.
+   */
+  static async remove(id: string, options: RemoveInteractionOptions = {}): Promise<SDKResponse<void>> {
     return telemetry.measure('InteractionsSDK.remove', async () => {
       try {
         const { data, error } = await this.client
           .from('interaction_logs')
           .delete()
           .eq('id', id)
-          .select('contact_id, interaction_type');
+          .select('contact_id, interaction_type, interaction_date');
 
         if (error) throw error;
-        const deleted = (data ?? []) as Pick<InteractionLogRow, 'contact_id' | 'interaction_type'>[];
+        const deleted = (data ?? []) as Pick<InteractionLogRow, 'contact_id' | 'interaction_type' | 'interaction_date'>[];
         if (deleted.length !== 1) throw new Error('Interaction not found');
 
-        const [{ contact_id: contactId, interaction_type: type }] = deleted;
+        const [{ contact_id: contactId, interaction_type: type, interaction_date: removedDate }] = deleted;
         if (type !== NOTE) {
           const newest = await this.newestTouchpoint(contactId);
-          const { error: updateError } = await this.client
-            .from('contacts')
-            .update({ last_interaction_date: newest })
-            .eq('id', contactId);
-          if (updateError) throw updateError;
+          if (options.restoreTo === undefined) {
+            const { error: updateError } = await this.client
+              .from('contacts')
+              .update({ last_interaction_date: newest })
+              .eq('id', contactId);
+            if (updateError) throw updateError;
+          } else {
+            // Only take back what this log did: if the date has since moved
+            // past the removed log (another touchpoint or edit), leave it.
+            const { error: updateError } = await this.client
+              .from('contacts')
+              .update({ last_interaction_date: later(newest, options.restoreTo) })
+              .eq('id', contactId)
+              .or(`last_interaction_date.is.null,last_interaction_date.lte."${removedDate}"`);
+            if (updateError) throw updateError;
+          }
         }
 
         telemetry.track('interaction.removed', { interactionType: type });
@@ -174,6 +212,27 @@ export class InteractionsSDK {
   }
 
   // --- internals ---
+
+  /**
+   * The contact's last_interaction_date (null when unset), or undefined when it
+   * cannot be read. Never throws: a failed read only means Undo falls back to
+   * recomputing from the remaining logs.
+   */
+  private static async readLastInteraction(contactId: string): Promise<string | null | undefined> {
+    try {
+      const { data, error } = await this.client
+        .from('contacts')
+        .select('last_interaction_date')
+        .eq('id', contactId)
+        .single();
+      if (error) throw error;
+      if (!data) return undefined;
+      return (data as { last_interaction_date: string | null }).last_interaction_date ?? null;
+    } catch (err) {
+      telemetry.trackError(err as Error, 'InteractionsSDK.readLastInteraction');
+      return undefined;
+    }
+  }
 
   /** interaction_date of the newest non-NOTE log, or null. */
   private static async newestTouchpoint(contactId: string): Promise<string | null> {
@@ -203,6 +262,13 @@ export class InteractionsSDK {
 
     if (error) throw error;
   }
+}
+
+/** The later of two timestamps; null only when both are null. */
+function later(a: string | null, b: string | null): string | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return isAfter(parseISO(b), parseISO(a)) ? b : a;
 }
 
 function mapRowToLog(row: InteractionLogRow): InteractionLog {

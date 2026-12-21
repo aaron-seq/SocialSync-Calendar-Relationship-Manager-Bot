@@ -138,16 +138,32 @@ export function useInteractions(
         if (result.error instanceof InteractionNotSyncedError) await afterWrite(contact.id);
         throw result.error;
       }
+      const { previousLastInteractionDate, ...log } = result.data;
+      if (previousLastInteractionDate !== undefined) previousDates.current.set(log.id, previousLastInteractionDate);
       await afterWrite(contact.id);
-      return result.data;
+      return log;
     } finally {
       finishLogging(contact.id);
     }
   }, [afterWrite, startLogging, finishLogging]);
 
+  // Each quick log's last-contact date from before it, so Undo can put it back.
+  const previousDates = useRef(new Map<string, string | null>());
+
   const remove = useCallback(async (logId: string) => {
     const result = await InteractionsSDK.remove(logId);
     if (!result.success) throw result.error;
+    previousDates.current.delete(logId);
+    await afterWrite();
+  }, [afterWrite]);
+
+  const undo = useCallback(async (logId: string) => {
+    const known = previousDates.current.has(logId);
+    const result = known
+      ? await InteractionsSDK.remove(logId, { restoreTo: previousDates.current.get(logId) ?? null })
+      : await InteractionsSDK.remove(logId);
+    if (!result.success) throw result.error;
+    previousDates.current.delete(logId);
     await afterWrite();
   }, [afterWrite]);
 
@@ -158,7 +174,10 @@ export function useInteractions(
     refetch: useCallback(() => (contactIdRef.current ? fetchLogs(contactIdRef.current) : Promise.resolve()), [fetchLogs]),
     quickLog,
     remove,
-    /** Undo a just-made log. Same as remove. */
-    undo: remove,
+    /**
+     * Undo a just-made log: restores the newer of the remaining touchpoints and
+     * the contact's date from before the log.
+     */
+    undo,
   };
 }
