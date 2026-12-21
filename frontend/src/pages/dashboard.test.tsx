@@ -65,7 +65,7 @@ beforeEach(() => {
   quickLog.mockResolvedValue({ id: 'log-1' });
   undo.mockResolvedValue(undefined);
   vi.mocked(useInteractions).mockReturnValue({
-    logs: [], isLoading: false, error: null, loggingContactId: null,
+    logs: [], isLoading: false, error: null, isLogging: () => false,
     refetch: vi.fn(), quickLog, remove: undo, undo,
   });
 });

@@ -343,7 +343,7 @@ export function Contacts() {
                     <LogContactButton
                       contactName={contact.fullName}
                       onLog={() => { void handleQuickLog(contact); }}
-                      isLogging={interactions.loggingContactId === contact.id}
+                      isLogging={interactions.isLogging(contact.id)}
                     />
 
                     {/* More Button */}
@@ -486,7 +486,7 @@ export function Contacts() {
                     defaultLabel={describeDefaultLog(selectedContact)}
                     defaultType={defaultInteractionFor(selectedContact).interactionType}
                     onLog={(options) => { void handleQuickLog(selectedContact, options); }}
-                    isLogging={interactions.loggingContactId === selectedContact.id}
+                    isLogging={interactions.isLogging(selectedContact.id)}
                   />
                   <InteractionTimeline
                     logs={interactions.logs}

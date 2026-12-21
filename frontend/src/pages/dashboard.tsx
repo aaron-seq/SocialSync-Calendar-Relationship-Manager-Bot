@@ -285,7 +285,7 @@ export function Dashboard() {
             now={now}
             onLog={(contact) => { void handleQuickLog(contact); }}
             onViewAll={() => navigate('/contacts?due=reach_out')}
-            loggingContactId={interactions.loggingContactId}
+            isLogging={interactions.isLogging}
           />
           
           {/* Upcoming Events */}

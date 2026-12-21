@@ -112,7 +112,7 @@ describe('useInteractions', () => {
     await act(async () => {
       await expect(result.current.quickLog(contact)).rejects.toThrow('nope');
     });
-    expect(result.current.loggingContactId).toBeNull();
+    expect(result.current.isLogging('c1')).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -130,6 +130,58 @@ describe('useInteractions', () => {
     // The saved log shows up, so nobody logs the same contact twice.
     expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
     expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('tracks in-flight logs per contact', async () => {
+    const pending = new Map<string, (r: Awaited<ReturnType<typeof InteractionsSDK.log>>) => void>();
+    vi.mocked(InteractionsSDK.log).mockImplementation(input => new Promise(resolve => pending.set(input.contactId, resolve)));
+    const other: Contact = { ...contact, id: 'c2', fullName: 'Sam Lee' };
+    const { result } = renderHook(() => useInteractions(null));
+
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    act(() => { first = result.current.quickLog(contact); });
+    act(() => { second = result.current.quickLog(other); });
+    expect(result.current.isLogging('c1')).toBe(true);
+    expect(result.current.isLogging('c2')).toBe(true);
+    expect(result.current.isLogging('c3')).toBe(false);
+
+    // B finishing does not re-enable A.
+    await act(async () => {
+      pending.get('c2')!({ success: true, data: log({ id: 'log-b', contactId: 'c2' }), error: null });
+      await second;
+    });
+    expect(result.current.isLogging('c1')).toBe(true);
+    expect(result.current.isLogging('c2')).toBe(false);
+
+    await act(async () => {
+      pending.get('c1')!({ success: false, data: null, error: new Error('nope') });
+      await expect(first).rejects.toThrow('nope');
+    });
+    expect(result.current.isLogging('c1')).toBe(false);
+  });
+
+  it('keeps a contact busy until every log for it has finished', async () => {
+    const resolvers: ((r: Awaited<ReturnType<typeof InteractionsSDK.log>>) => void)[] = [];
+    vi.mocked(InteractionsSDK.log).mockImplementation(() => new Promise(resolve => resolvers.push(resolve)));
+    const { result } = renderHook(() => useInteractions(null));
+
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    act(() => { first = result.current.quickLog(contact); second = result.current.quickLog(contact); });
+    expect(result.current.isLogging('c1')).toBe(true);
+
+    await act(async () => {
+      resolvers[0]({ success: true, data: log(), error: null });
+      await first;
+    });
+    expect(result.current.isLogging('c1')).toBe(true);
+
+    await act(async () => {
+      resolvers[1]({ success: true, data: log({ id: 'log-3' }), error: null });
+      await second;
+    });
+    expect(result.current.isLogging('c1')).toBe(false);
   });
 
   it('undoes a log, refreshes and tells the caller', async () => {

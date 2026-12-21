@@ -16,10 +16,13 @@ interface ReachOutCardProps {
   now?: Date;
   onLog: (contact: Contact) => void;
   onViewAll: () => void;
-  loggingContactId?: string | null;
+  /** True while a log for this contact is being saved. */
+  isLogging?: (contactId: string) => boolean;
 }
 
-export function ReachOutCard({ items, total, now = new Date(), onLog, onViewAll, loggingContactId = null }: ReachOutCardProps) {
+const notLogging = () => false;
+
+export function ReachOutCard({ items, total, now = new Date(), onLog, onViewAll, isLogging = notLogging }: ReachOutCardProps) {
   const shown = items.slice(0, REACH_OUT_MAX);
 
   return (
@@ -51,7 +54,7 @@ export function ReachOutCard({ items, total, now = new Date(), onLog, onViewAll,
               <LogContactButton
                 contactName={contact.fullName}
                 onLog={() => onLog(contact)}
-                isLogging={loggingContactId === contact.id}
+                isLogging={isLogging(contact.id)}
               />
             </li>
           ))}

@@ -70,7 +70,18 @@ export function useInteractions(
   options: { onChange?: () => void } = {}
 ) {
   const [state, setState] = useState<InteractionsState>({ logs: [], isLoading: false, error: null });
-  const [loggingContactId, setLoggingContactId] = useState<string | null>(null);
+  // In-flight quick logs per contact id, so each contact's busy state is independent.
+  const [inFlight, setInFlight] = useState<Readonly<Record<string, number>>>({});
+  const startLogging = useCallback((id: string) => {
+    setInFlight(prev => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+  }, []);
+  const finishLogging = useCallback((id: string) => {
+    setInFlight(prev => {
+      const { [id]: count = 0, ...rest } = prev;
+      return count > 1 ? { ...rest, [id]: count - 1 } : rest;
+    });
+  }, []);
+  const isLogging = useCallback((id: string) => (inFlight[id] ?? 0) > 0, [inFlight]);
 
   // Keep the latest callback without re-creating the actions on every render.
   const onChangeRef = useRef(options.onChange);
@@ -114,7 +125,7 @@ export function useInteractions(
 
   const quickLog = useCallback(async (contact: Contact, opts: QuickLogOptions = {}) => {
     const interactionType = opts.interactionType ?? defaultInteractionFor(contact).interactionType;
-    setLoggingContactId(contact.id);
+    startLogging(contact.id);
     try {
       const result = await InteractionsSDK.log({
         contactId: contact.id,
@@ -130,9 +141,9 @@ export function useInteractions(
       await afterWrite(contact.id);
       return result.data;
     } finally {
-      setLoggingContactId(null);
+      finishLogging(contact.id);
     }
-  }, [afterWrite]);
+  }, [afterWrite, startLogging, finishLogging]);
 
   const remove = useCallback(async (logId: string) => {
     const result = await InteractionsSDK.remove(logId);
@@ -142,7 +153,8 @@ export function useInteractions(
 
   return {
     ...state,
-    loggingContactId,
+    /** True while a quick log for this contact is being saved. */
+    isLogging,
     refetch: useCallback(() => (contactIdRef.current ? fetchLogs(contactIdRef.current) : Promise.resolve()), [fetchLogs]),
     quickLog,
     remove,

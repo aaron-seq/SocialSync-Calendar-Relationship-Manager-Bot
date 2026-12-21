@@ -32,10 +32,11 @@ describe('ReachOutCard', () => {
     expect(onLog).toHaveBeenCalledWith(p);
   });
 
-  it('shows the busy state for the person being logged', () => {
-    const p = person(1, 40);
-    render(<ReachOutCard items={[p]} total={1} now={NOW} onLog={vi.fn()} onViewAll={vi.fn()} loggingContactId="c1" />);
+  it('shows the busy state only for the people being logged', () => {
+    const items = [person(1, 40), person(2, 41)];
+    render(<ReachOutCard items={items} total={2} now={NOW} onLog={vi.fn()} onViewAll={vi.fn()} isLogging={id => id === 'c1'} />);
     expect(screen.getByRole('button', { name: 'Log contact with Person 1' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Log contact with Person 2' })).toBeEnabled();
   });
 
   it('has a calm empty state with no link', () => {

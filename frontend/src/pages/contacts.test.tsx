@@ -51,7 +51,7 @@ beforeEach(() => {
     addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
   });
   vi.mocked(useInteractions).mockImplementation((contactId) => ({
-    logs: contactId ? timeline : [], isLoading: false, error: null, loggingContactId: null,
+    logs: contactId ? timeline : [], isLoading: false, error: null, isLogging: () => false,
     refetch: vi.fn(), quickLog, remove, undo,
   }));
 });
@@ -73,6 +73,16 @@ describe('Contacts page: touchpoint log', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(undo).toHaveBeenCalledWith('l2');
     expect(await screen.findByText('Contact log removed')).toBeInTheDocument();
+  });
+
+  it('disables only the rows whose log is still saving', () => {
+    vi.mocked(useInteractions).mockImplementation(() => ({
+      logs: [], isLoading: false, error: null, isLogging: (id: string) => id === 'c1',
+      refetch: vi.fn(), quickLog, remove, undo,
+    }));
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Log contact with Alex Kim' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Log contact with Sam Lee' })).toBeEnabled();
   });
 
   it('shows an error when logging fails', async () => {
