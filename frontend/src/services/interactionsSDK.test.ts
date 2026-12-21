@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { InteractionsSDK } from '@/services/interactionsSDK';
+import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
 
 // -----------------------------------------------------------------------------
 // A small fake of the PostgREST query builder. Every from() call records the
@@ -200,6 +200,39 @@ describe('InteractionsSDK.log', () => {
     expect(result.error?.message).toBe('update failed');
     const rollback = queries.find(isDelete)!;
     expect(has(rollback, 'eq', 'id', 'log-9')).toBe(true);
+  });
+
+  it('says the log was kept when the rollback delete also fails', async () => {
+    respond = q => {
+      if (isInsert(q)) return { data: row({ id: 'log-9' }), error: null };
+      if (isNewestLookup(q)) return { data: [{ interaction_date: '2026-06-15T12:00:00.000Z' }], error: null };
+      if (q.table === 'contacts') return { data: null, error: new Error('update failed') };
+      if (isDelete(q)) return { data: null, error: new Error('delete failed') };
+      return { data: null, error: null };
+    };
+
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL' });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBeInstanceOf(InteractionNotSyncedError);
+    expect(result.error?.message).toBe("The contact log was saved, but the contact's last-contact date was not updated.");
+    expect((result.error as InteractionNotSyncedError).logId).toBe('log-9');
+    expect((result.error as InteractionNotSyncedError).contactId).toBe('c1');
+  });
+
+  it('removes the new log again when the newest-touchpoint lookup fails', async () => {
+    respond = q => {
+      if (isInsert(q)) return { data: row({ id: 'log-9' }), error: null };
+      if (isNewestLookup(q)) return { data: null, error: new Error('lookup failed') };
+      return { data: null, error: null };
+    };
+
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL' });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('lookup failed');
+    expect(has(queries.find(isDelete)!, 'eq', 'id', 'log-9')).toBe(true);
+    expect(contactUpdates()).toHaveLength(0);
   });
 });
 

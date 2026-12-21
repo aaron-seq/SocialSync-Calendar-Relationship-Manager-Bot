@@ -44,6 +44,26 @@ interface InteractionLogRow {
 
 const NOTE: InteractionType = 'NOTE';
 
+/**
+ * A log was saved but the contact's last-contact date could not be updated,
+ * and the log could not be removed again. The log stays in the timeline.
+ */
+export class InteractionNotSyncedError extends Error {
+  readonly logId: string;
+  readonly contactId: string;
+
+  /** Why the contact update failed. */
+  readonly reason: unknown;
+
+  constructor(logId: string, contactId: string, reason?: unknown) {
+    super("The contact log was saved, but the contact's last-contact date was not updated.");
+    this.name = 'InteractionNotSyncedError';
+    this.logId = logId;
+    this.contactId = contactId;
+    this.reason = reason;
+  }
+}
+
 export class InteractionsSDK {
   private static get client() {
     return getSupabaseClient();
@@ -99,7 +119,12 @@ export class InteractionsSDK {
             await this.advanceLastInteraction(input.contactId);
           } catch (syncError) {
             // Keep the log and the contact consistent: drop the log we just added.
-            await this.client.from('interaction_logs').delete().eq('id', log.id);
+            const { error: rollbackError } = await this.client.from('interaction_logs').delete().eq('id', log.id);
+            if (rollbackError) {
+              // The log is still there. Say so, so nobody logs the same contact twice.
+              telemetry.trackError(rollbackError as Error, 'InteractionsSDK.log.rollback');
+              throw new InteractionNotSyncedError(log.id, input.contactId, syncError);
+            }
             throw syncError;
           }
         }

@@ -6,10 +6,11 @@ import {
   interactionTypeLabel,
   useInteractions,
 } from '@/bloc/interactions/interactions.bloc';
-import { InteractionsSDK } from '@/services/interactionsSDK';
+import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
 import type { Contact, InteractionLog } from '@/types';
 
-vi.mock('@/services/interactionsSDK', () => ({
+vi.mock('@/services/interactionsSDK', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/interactionsSDK')>(),
   InteractionsSDK: { list: vi.fn(), log: vi.fn(), remove: vi.fn() },
 }));
 
@@ -113,6 +114,22 @@ describe('useInteractions', () => {
     });
     expect(result.current.loggingContactId).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the timeline when a log was saved but the contact was not updated', async () => {
+    const error = new InteractionNotSyncedError('log-2', 'c1');
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({ success: false, data: null, error });
+    const onChange = vi.fn();
+    const { result } = renderHook(() => useInteractions('c1', { onChange }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.quickLog(contact)).rejects.toBe(error);
+    });
+
+    // The saved log shows up, so nobody logs the same contact twice.
+    expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledOnce();
   });
 
   it('undoes a log, refreshes and tells the caller', async () => {

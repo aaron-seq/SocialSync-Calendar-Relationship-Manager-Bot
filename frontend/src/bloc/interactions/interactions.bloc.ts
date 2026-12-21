@@ -6,7 +6,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { InteractionsSDK } from '@/services/interactionsSDK';
+import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
 import { logger } from '@/lib/logger';
 export { INTERACTION_TYPE_OPTIONS, interactionTypeLabel } from '@/utils/interaction-labels';
 import type { Channel, Contact, InteractionLog, InteractionPlatform, InteractionType } from '@/types';
@@ -122,7 +122,11 @@ export function useInteractions(
         platform: platformForType(interactionType, contact),
         summary: opts.summary,
       });
-      if (!result.success) throw result.error;
+      if (!result.success) {
+        // The log was kept even though the write failed: show it before reporting.
+        if (result.error instanceof InteractionNotSyncedError) await afterWrite(contact.id);
+        throw result.error;
+      }
       await afterWrite(contact.id);
       return result.data;
     } finally {
