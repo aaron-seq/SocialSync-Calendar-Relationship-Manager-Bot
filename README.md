@@ -22,7 +22,7 @@ cd SocialSync-Calendar-Relationship-Manager-Bot/frontend
 npm ci
 ```
 
-1. Run [database/schema.sql](database/schema.sql) once against a **new** Supabase project. It creates tables, RLS policies, and Realtime publication entries; it is not a repeatable migration script.
+1. Run [database/schema.sql](database/schema.sql) once against a **new** Supabase project. It creates tables, RLS policies, and Realtime publication entries; it is not a repeatable migration script. Projects created from an earlier `schema.sql` also need the files in [database/migrations](database/migrations), run in order.
 2. Enable **Anonymous sign-ins** in Supabase Authentication. Each browser receives its own user ID for RLS.
 3. Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project's public client credentials. Never use a service-role key.
 4. Optionally set `VITE_GROQ_API_KEY` for personal local use. [Vite exposes `VITE_` values in browser bundles](https://vite.dev/guide/env-and-mode#env-variables); server-side key handling is required before public deployment ([issue #5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5)).
@@ -49,6 +49,8 @@ npm run typecheck
 npm run test:coverage
 npm run build
 ```
+
+To check the schema's row-level security on a throwaway local Postgres 15+ cluster, run `bash database/tests/rls-smoke.sh` from the repository root as a non-root user.
 
 Tests use jsdom and mocked external services. Verify live Supabase row-level security, Realtime, and provider behavior separately. CI publishes the coverage report as a GitHub Actions artifact. [Live validation](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7) · [Dependency checks](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/6)
 
