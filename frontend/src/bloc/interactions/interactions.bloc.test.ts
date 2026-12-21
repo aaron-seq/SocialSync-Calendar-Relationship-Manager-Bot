@@ -1,0 +1,135 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  defaultInteractionFor,
+  platformForType,
+  interactionTypeLabel,
+  useInteractions,
+} from '@/bloc/interactions/interactions.bloc';
+import { InteractionsSDK } from '@/services/interactionsSDK';
+import type { Contact, InteractionLog } from '@/types';
+
+vi.mock('@/services/interactionsSDK', () => ({
+  InteractionsSDK: { list: vi.fn(), log: vi.fn(), remove: vi.fn() },
+}));
+
+const contact: Contact = {
+  id: 'c1', userId: 'u1', fullName: 'Alex Kim', relationType: 'FRIEND', intimacyLevel: 5,
+  defaultChannel: 'SMS', defaultAutoPolicy: 'ALWAYS_REVIEW', healthScore: 50, ghostingRiskScore: 0,
+  createdAt: '', updatedAt: '',
+};
+
+const log = (over: Partial<InteractionLog> = {}): InteractionLog => ({
+  id: 'log-1', contactId: 'c1', interactionType: 'MESSAGE_SENT', platform: 'SMS',
+  interactionDate: '2026-06-15T12:00:00.000Z', createdAt: '2026-06-15T12:00:00.000Z', ...over,
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(InteractionsSDK.list).mockResolvedValue({ success: true, data: [log()], error: null });
+  vi.mocked(InteractionsSDK.log).mockResolvedValue({ success: true, data: log({ id: 'log-2' }), error: null });
+  vi.mocked(InteractionsSDK.remove).mockResolvedValue({ success: true, data: undefined, error: null });
+});
+
+describe('defaults', () => {
+  it('maps every messaging channel to MESSAGE_SENT on that channel', () => {
+    for (const channel of ['WHATSAPP', 'INSTAGRAM', 'EMAIL', 'SMS'] as const) {
+      expect(defaultInteractionFor({ defaultChannel: channel })).toEqual({ interactionType: 'MESSAGE_SENT', platform: channel });
+    }
+  });
+
+  it('falls back to a message with no platform for an unknown channel', () => {
+    expect(defaultInteractionFor({ defaultChannel: undefined as never })).toEqual({ interactionType: 'MESSAGE_SENT' });
+  });
+
+  it('picks a platform that fits the chosen type', () => {
+    expect(platformForType('MESSAGE_RECEIVED', contact)).toBe('SMS');
+    expect(platformForType('CALL', contact)).toBe('PHONE');
+    expect(platformForType('VIDEO_CALL', contact)).toBe('VIDEO');
+    expect(platformForType('MEETING', contact)).toBe('IN_PERSON');
+    expect(platformForType('NOTE', contact)).toBeUndefined();
+  });
+
+  it('labels types for people', () => {
+    expect(interactionTypeLabel('MEETING')).toBe('Met up');
+    expect(interactionTypeLabel('NOTE')).toBe('Note');
+  });
+});
+
+describe('useInteractions', () => {
+  it('loads the timeline for the selected contact', async () => {
+    const { result } = renderHook(() => useInteractions('c1'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(InteractionsSDK.list).toHaveBeenCalledWith('c1', 10);
+    expect(result.current.logs).toEqual([log()]);
+  });
+
+  it('loads nothing without a contact', () => {
+    const { result } = renderHook(() => useInteractions(null));
+    expect(InteractionsSDK.list).not.toHaveBeenCalled();
+    expect(result.current.logs).toEqual([]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it('reports a load failure', async () => {
+    vi.mocked(InteractionsSDK.list).mockResolvedValue({ success: false, data: null, error: new Error('offline') });
+    const { result } = renderHook(() => useInteractions('c1'));
+    await waitFor(() => expect(result.current.error).toBe('offline'));
+    expect(result.current.logs).toEqual([]);
+  });
+
+  it('quick-logs with the contact default, refreshes the timeline and tells the caller', async () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() => useInteractions('c1', { onChange }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    let logged: InteractionLog | undefined;
+    await act(async () => { logged = await result.current.quickLog(contact); });
+
+    expect(logged?.id).toBe('log-2');
+    expect(InteractionsSDK.log).toHaveBeenCalledWith({
+      contactId: 'c1', interactionType: 'MESSAGE_SENT', platform: 'SMS', summary: undefined,
+    });
+    expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('logs a chosen type with a note', async () => {
+    const { result } = renderHook(() => useInteractions(null));
+    await act(async () => { await result.current.quickLog(contact, { interactionType: 'CALL', summary: 'Long chat' }); });
+    expect(InteractionsSDK.log).toHaveBeenCalledWith({
+      contactId: 'c1', interactionType: 'CALL', platform: 'PHONE', summary: 'Long chat',
+    });
+    // No timeline open, so nothing to refresh.
+    expect(InteractionsSDK.list).not.toHaveBeenCalled();
+  });
+
+  it('throws when logging fails and clears the busy flag', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({ success: false, data: null, error: new Error('nope') });
+    const onChange = vi.fn();
+    const { result } = renderHook(() => useInteractions(null, { onChange }));
+    await act(async () => {
+      await expect(result.current.quickLog(contact)).rejects.toThrow('nope');
+    });
+    expect(result.current.loggingContactId).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('undoes a log, refreshes and tells the caller', async () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() => useInteractions('c1', { onChange }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => { await result.current.undo('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2');
+    expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('throws when removing fails', async () => {
+    vi.mocked(InteractionsSDK.remove).mockResolvedValue({ success: false, data: null, error: new Error('gone') });
+    const { result } = renderHook(() => useInteractions('c1'));
+    await act(async () => {
+      await expect(result.current.remove('log-1')).rejects.toThrow('gone');
+    });
+  });
+});
