@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ContactForm } from './contact-form';
+import type { Contact } from '@/types';
 
 function deferred() {
   let resolve: () => void = () => {};
@@ -42,6 +43,42 @@ describe('ContactForm submit', () => {
     expect(screen.getByLabelText(/^Full Name/)).toHaveValue('Jamie Rivera');
     expect(screen.getByLabelText('Notes')).toHaveValue('Met at the conference');
     expect(screen.getByRole('button', { name: 'Add Contact' })).toBeEnabled();
+  });
+});
+
+const existing: Contact = {
+  id: 'c1', userId: 'u1', fullName: 'Alex Kim', relationType: 'FRIEND', intimacyLevel: 5,
+  defaultChannel: 'SMS', defaultAutoPolicy: 'ALWAYS_REVIEW', healthScore: 50, ghostingRiskScore: 0,
+  tags: ['work'], createdAt: '', updatedAt: '',
+};
+
+describe('ContactForm tags', () => {
+  it('loads existing tags and saves added ones to the tags field', () => {
+    const onSubmit = vi.fn();
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} editContact={existing} />);
+    expect(screen.getByText('work')).toBeInTheDocument();
+
+    const input = screen.getByLabelText('Tags');
+    fireEvent.change(input, { target: { value: 'Climbing' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ tags: ['work', 'climbing'] }));
+  });
+
+  it('saves an empty list for a new contact with no tags', () => {
+    const onSubmit = vi.fn();
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} />);
+    fireEvent.change(screen.getByLabelText(/Full Name/), { target: { value: 'Sam Lee' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Contact' }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ fullName: 'Sam Lee', tags: [] }));
+  });
+
+  it('offers tags already in use', () => {
+    const { container } = render(
+      <ContactForm isOpen onClose={vi.fn()} onSubmit={vi.fn()} tagSuggestions={['family', 'work']} />
+    );
+    expect(container.querySelectorAll('datalist option')).toHaveLength(2);
   });
 });
 

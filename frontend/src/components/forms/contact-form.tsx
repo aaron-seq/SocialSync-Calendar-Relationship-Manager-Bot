@@ -17,6 +17,8 @@ import { User, Phone, Mail, Instagram, Heart } from 'lucide-react';
 import type { Contact, RelationType, AutoPolicy, Channel } from '@/types';
 import { suggestAutoPolicy } from '@/utils/relationship-math';
 import { logger } from '@/lib/logger';
+import { TagsInput } from '@/components/forms/tags-input';
+import { normalizeTags } from '@/utils/tags';
 
 interface ContactFormProps {
   /** Whether the modal is open */
@@ -33,6 +35,9 @@ interface ContactFormProps {
   
   /** Optional contact to edit (creates new if not provided) */
   editContact?: Contact;
+
+  /** Tags already used on other contacts, offered as suggestions */
+  tagSuggestions?: string[];
 }
 
 interface FormErrors {
@@ -62,7 +67,7 @@ const CHANNELS: { value: Channel; label: string }[] = [
   { value: 'SMS', label: 'SMS' },
 ];
 
-export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactFormProps) {
+export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggestions = [] }: ContactFormProps) {
   const isEditing = Boolean(editContact);
   
   // Form state
@@ -77,6 +82,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
   const [defaultAutoPolicy, setDefaultAutoPolicy] = useState<AutoPolicy>('ALWAYS_REVIEW');
   const [healthScore, setHealthScore] = useState(50);
   const [notes, setNotes] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -97,6 +103,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
         setDefaultAutoPolicy(editContact.defaultAutoPolicy);
         setHealthScore(editContact.healthScore);
         setNotes(editContact.notes || '');
+        setTags(normalizeTags(editContact.tags));
       } else {
         // Reset to defaults for new contact
         setFullName('');
@@ -110,6 +117,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
         setDefaultAutoPolicy('ALWAYS_REVIEW');
         setHealthScore(50);
         setNotes('');
+        setTags([]);
       }
       setErrors({});
       setSubmitError(null);
@@ -161,6 +169,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
         healthScore,
         ghostingRiskScore: editContact?.ghostingRiskScore ?? 0,
         notes: notes.trim() || undefined,
+        tags,
       };
       
       logger.info(isEditing ? 'Updating contact' : 'Creating contact', { fullName });
@@ -454,6 +463,15 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact }: ContactF
               </label>
             ))}
           </div>
+        </div>
+        
+        {/* Tags */}
+        <div>
+          <label htmlFor="tags" className="block text-sm text-moon-dust mb-1">
+            Tags
+          </label>
+          <TagsInput id="tags" value={tags} onChange={setTags} suggestions={tagSuggestions} />
+          <p className="text-xs text-moon-dust/50 mt-1">Optional. Press Enter or type a comma to add.</p>
         </div>
         
         {/* Notes */}
