@@ -1,0 +1,108 @@
+/**
+ * Account-wide operations that span every table the user owns.
+ *
+ * Export reads base tables only. The views in database/schema.sql run with
+ * the owner's privileges and skip row level security, so reading them could
+ * return other users' rows.
+ */
+
+import { getSupabaseClient, getUserId } from './supabase.service';
+import { telemetry } from '@/utils/telemetry';
+import type { SDKResponse } from './contactsSDK';
+
+type Row = Record<string, unknown>;
+
+export interface AccountExport {
+  format: 'socialsync-export';
+  version: 1;
+  exportedAt: string;
+  contacts: Row[];
+  events: Row[];
+  interactions: Row[];
+  drafts: Row[];
+  assets: Row[];
+  preferences: Row[];
+}
+
+type ExportKey = Exclude<keyof AccountExport, 'format' | 'version' | 'exportedAt'>;
+
+/**
+ * Base tables to export. `hasUserId` adds an explicit `user_id` filter on top
+ * of RLS; the other tables are scoped by RLS through their contact.
+ */
+export const EXPORT_TABLES: readonly { key: ExportKey; table: string; hasUserId: boolean }[] = [
+  { key: 'contacts', table: 'contacts', hasUserId: true },
+  { key: 'events', table: 'events', hasUserId: false },
+  { key: 'interactions', table: 'interaction_logs', hasUserId: false },
+  { key: 'drafts', table: 'message_queue', hasUserId: false },
+  { key: 'assets', table: 'user_assets', hasUserId: true },
+  { key: 'preferences', table: 'user_preferences', hasUserId: true },
+];
+
+/** Matches the default PostgREST max-rows, so each page comes back whole. */
+export const EXPORT_PAGE_SIZE = 1000;
+
+export class AccountSDK {
+  private static get client() {
+    return getSupabaseClient();
+  }
+
+  /**
+   * Read every row the signed-in user owns. Any failed read, or a row count
+   * that doesn't match what the server reports, fails the whole export so a
+   * partial file is never produced.
+   */
+  static async exportAll(): Promise<SDKResponse<AccountExport>> {
+    return telemetry.measure('AccountSDK.exportAll', async () => {
+      try {
+        const userId = await getUserId();
+        if (!userId) throw new Error('Not signed in');
+
+        const results = await Promise.all(
+          EXPORT_TABLES.map(async ({ key, table, hasUserId }) =>
+            [key, await this.readAll(table, hasUserId ? userId : null)] as const
+          )
+        );
+        const tables = Object.fromEntries(results) as Record<ExportKey, Row[]>;
+
+        return {
+          success: true,
+          data: {
+            format: 'socialsync-export',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            ...tables,
+          },
+          error: null,
+        };
+      } catch (err) {
+        telemetry.trackError(err as Error, 'AccountSDK.exportAll');
+        return { success: false, data: null, error: err as Error };
+      }
+    });
+  }
+
+  private static async readAll(table: string, userId: string | null): Promise<Row[]> {
+    const rows: Row[] = [];
+    let expected: number | null = null;
+
+    for (let from = 0; ; from += EXPORT_PAGE_SIZE) {
+      let query = this.client.from(table).select('*', { count: 'exact' });
+      if (userId) query = query.eq('user_id', userId);
+      const { data, error, count } = await query
+        .order('id', { ascending: true })
+        .range(from, from + EXPORT_PAGE_SIZE - 1);
+
+      if (error) throw new Error(`Could not read ${table}: ${error.message}`);
+      const page = (data ?? []) as Row[];
+      rows.push(...page);
+      if (expected === null) expected = count ?? null;
+      if (page.length < EXPORT_PAGE_SIZE) break;
+    }
+
+    if (expected !== null && rows.length !== expected) {
+      throw new Error(`Could not read all of ${table}: got ${rows.length} of ${expected} rows`);
+    }
+    return rows;
+  }
+}
