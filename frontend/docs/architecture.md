@@ -100,3 +100,13 @@ src/
 ├── types/          # TypeScript Definitions
 └── utils/          # Helper Functions (Math, Date, etc.)
 ```
+
+## 6. Design decisions
+
+### BLoC hooks per domain
+
+Each domain (contacts, events, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and the pure helpers it uses, such as `sortContacts` or `getEventsInRange`. This keeps components presentational and lets logic be tested on its own: pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Components do not import `services/`; pages reach data through a bloc. The Settings page is the exception: it reads configuration status from `services/` directly.
+
+### Layered approval policy
+
+Whether a draft needs review is decided in layers: an event's override first, then the contact's default policy, then the event's significance. This gives control over a single occasion, sensible defaults per contact, and a safe fallback: unknown values go to review, and the low-risk policy approves only low- or medium-significance events. Fallback templates always need review. The exact rules are in the [approval policy](../../docs/automation_policy.md) and `src/utils/automation-policy.ts`.
