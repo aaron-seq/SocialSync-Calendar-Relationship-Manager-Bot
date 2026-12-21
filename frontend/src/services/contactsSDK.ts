@@ -26,8 +26,7 @@ export class ContactsSDK {
 
         if (error) throw error;
 
-        // Map database naming to frontend camelCase if needed
-        // Assuming types match or using a mapper
+        // Map snake_case rows to the camelCase Contact type
         const contacts: Contact[] = data.map(this.mapDatabaseToContact);
 
         return { success: true, data: contacts, error: null };
@@ -128,8 +127,7 @@ export class ContactsSDK {
   }
 
   /**
-   * Update interaction - updates last_interaction_date and health_score
-   * This is a critical business logic often shared
+   * Log an interaction and update the contact's last_interaction_date.
    */
   static async updateInteraction(
     contactId: string, 
@@ -150,8 +148,7 @@ export class ContactsSDK {
         if (logError) throw logError;
 
         // 2. Update contact last interaction
-        // Note: Health score calculation might happen via Edge Function or Trigger
-        // For now, we update the timestamp
+        // healthScore is recalculated from this date when contacts are read
         const { error: updateError } = await this.client
           .from('contacts')
           .update({ 

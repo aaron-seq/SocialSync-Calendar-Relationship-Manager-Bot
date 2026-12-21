@@ -4,7 +4,7 @@
  * Provides consistent logging across the application with:
  * - Log levels (debug, info, warn, error)
  * - Structured context for searchability
- * - Environment-aware output (console in dev, could send to service in prod)
+ * - Environment-aware output (debug logs only in development)
  * 
  * Why structured logging:
  * - Enables filtering and searching in log aggregators
@@ -77,7 +77,6 @@ function log(level: LogLevel, message: string, context?: LogContext): void {
       break;
     case 'error':
       console.error(formatted);
-      // In production, could send to error tracking service here
       break;
   }
 }

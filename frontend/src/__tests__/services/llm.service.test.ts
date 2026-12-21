@@ -1,7 +1,7 @@
 /**
  * Unit Tests: LLM Service
  * 
- * Tests the local LLM integration service with mocked Groq responses.
+ * Tests the Groq-backed LLM service with mocked Groq responses.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -100,7 +100,7 @@ describe('isLLMConfigured', () => {
 });
 
 // =============================================================================
-// TESTS: generateDraftContent (with mocked Ollama)
+// TESTS: generateDraftContent (with mocked Groq)
 // =============================================================================
 
 describe('generateDraftContent', () => {

@@ -307,7 +307,7 @@ function generateFallback(
 // =============================================================================
 
 /**
- * Generate personalized draft content using local LLM.
+ * Generate personalized draft content with Groq.
  * Falls back to templates if the LLM is unavailable.
  */
 export async function generateDraftContent(
