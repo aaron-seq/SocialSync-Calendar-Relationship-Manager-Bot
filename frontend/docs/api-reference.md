@@ -17,14 +17,28 @@ Creates a new contact record.
 - **Params**: `fullName`, `intimacyLevel`, etc.
 - **Returns**: `Promise<SDKResponse<Contact>>`
 
-### `updateInteraction(contactId: string, date: Date, type: string)`
+Contact rows no longer log touchpoints; use `InteractionsSDK` below.
 
-Logs a new interaction and updates the contact's `last_interaction_date`.
+## 1a. InteractionsSDK (`src/services/interactionsSDK.ts`)
 
-- **Params**:
-  - `contactId`: UUID
-  - `date`: Interaction date
-  - `type`: an `interaction_logs.interaction_type` value allowed by `database/schema.sql`: `MESSAGE_SENT`, `MESSAGE_RECEIVED`, `CALL`, `VIDEO_CALL`, `MEETING`, `GIFT_SENT`, `GIFT_RECEIVED` or `NOTE`
+The touchpoint log over `interaction_logs`. It keeps `contacts.last_interaction_date` in step, which the health score and cadence read. A `NOTE` is a memo, not a touchpoint, and never changes that date. Summaries are personal notes and are never added to LLM prompts.
+
+### `list(contactId: string, limit = 10)`
+
+The newest `limit` logs for one contact, newest first.
+
+- **Returns**: `Promise<SDKResponse<InteractionLog[]>>`
+
+### `log({ contactId, interactionType, platform?, summary?, interactionDate? })`
+
+Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact. The update only moves the date forward, so a back-dated log never moves it back. If the contact update fails the new log is deleted again and an error is returned.
+
+- **Returns**: `Promise<SDKResponse<InteractionLog>>`
+
+### `remove(id: string)`
+
+Deletes one log (failing unless exactly one row was deleted) and recomputes `last_interaction_date` from the remaining touchpoints, or sets it to null when none are left.
+
 - **Returns**: `Promise<SDKResponse<void>>`
 
 ## 2. EventsSDK (`src/services/eventsSDK.ts`)

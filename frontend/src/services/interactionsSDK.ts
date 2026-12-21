@@ -1,0 +1,196 @@
+/**
+ * InteractionsSDK — the touchpoint log.
+ *
+ * Wraps the `interaction_logs` table and keeps `contacts.last_interaction_date`
+ * in step with it, which is what the health score and cadence read.
+ *
+ * Rules:
+ * - A NOTE is a memo, not a touchpoint: it never changes the last-contact date.
+ * - Logging never moves the last-contact date backwards (a back-dated log keeps
+ *   the later date; the update is also guarded in the WHERE clause).
+ * - Removing a log recomputes the date from the remaining touchpoints, or
+ *   clears it when none are left.
+ *
+ * Summaries are personal notes. They are never added to LLM prompts:
+ * llm.service.ts and messagesSDK.ts must not read this table.
+ */
+
+import { getSupabaseClient } from './supabase.service';
+import { telemetry } from '@/utils/telemetry';
+import type { SDKResponse } from './contactsSDK';
+import type { InteractionLog, InteractionPlatform, InteractionType } from '@/types';
+
+export interface LogInteractionInput {
+  contactId: string;
+  interactionType: InteractionType;
+  platform?: InteractionPlatform;
+  summary?: string;
+  /** Defaults to now. */
+  interactionDate?: Date | string;
+}
+
+interface InteractionLogRow {
+  id: string;
+  contact_id: string;
+  interaction_type: InteractionType;
+  platform: InteractionPlatform | null;
+  summary: string | null;
+  topics?: string[] | null;
+  sentiment_score?: number | null;
+  emotional_tone?: string | null;
+  interaction_date: string;
+  created_at: string;
+}
+
+const NOTE: InteractionType = 'NOTE';
+
+export class InteractionsSDK {
+  private static get client() {
+    return getSupabaseClient();
+  }
+
+  /** The newest `limit` logs for one contact, newest first. */
+  static async list(contactId: string, limit = 10): Promise<SDKResponse<InteractionLog[]>> {
+    return telemetry.measure('InteractionsSDK.list', async () => {
+      try {
+        const { data, error } = await this.client
+          .from('interaction_logs')
+          .select('*')
+          .eq('contact_id', contactId)
+          .order('interaction_date', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (error) throw error;
+        const logs = ((data ?? []) as InteractionLogRow[]).map(mapRowToLog);
+        return { success: true, data: logs, error: null };
+      } catch (err) {
+        const error = err as Error;
+        telemetry.trackError(error, 'InteractionsSDK.list');
+        return { success: false, data: null, error };
+      }
+    });
+  }
+
+  /** Records a touchpoint (or a note) and advances the contact's last-contact date. */
+  static async log(input: LogInteractionInput): Promise<SDKResponse<InteractionLog>> {
+    return telemetry.measure('InteractionsSDK.log', async () => {
+      try {
+        const date = input.interactionDate ?? new Date();
+        const interactionDate = typeof date === 'string' ? new Date(date).toISOString() : date.toISOString();
+
+        const { data, error } = await this.client
+          .from('interaction_logs')
+          .insert({
+            contact_id: input.contactId,
+            interaction_type: input.interactionType,
+            platform: input.platform ?? null,
+            summary: input.summary?.trim() || null,
+            interaction_date: interactionDate,
+          })
+          .select()
+          .single();
+
+        if (error) throw error;
+        const log = mapRowToLog(data as InteractionLogRow);
+
+        if (input.interactionType !== NOTE) {
+          try {
+            await this.advanceLastInteraction(input.contactId);
+          } catch (syncError) {
+            // Keep the log and the contact consistent: drop the log we just added.
+            await this.client.from('interaction_logs').delete().eq('id', log.id);
+            throw syncError;
+          }
+        }
+
+        telemetry.track('interaction.logged', { interactionType: input.interactionType });
+        return { success: true, data: log, error: null };
+      } catch (err) {
+        const error = err as Error;
+        telemetry.trackError(error, 'InteractionsSDK.log');
+        return { success: false, data: null, error };
+      }
+    });
+  }
+
+  /** Deletes one log and recomputes the contact's last-contact date. */
+  static async remove(id: string): Promise<SDKResponse<void>> {
+    return telemetry.measure('InteractionsSDK.remove', async () => {
+      try {
+        const { data, error } = await this.client
+          .from('interaction_logs')
+          .delete()
+          .eq('id', id)
+          .select('contact_id, interaction_type');
+
+        if (error) throw error;
+        const deleted = (data ?? []) as Pick<InteractionLogRow, 'contact_id' | 'interaction_type'>[];
+        if (deleted.length !== 1) throw new Error('Interaction not found');
+
+        const [{ contact_id: contactId, interaction_type: type }] = deleted;
+        if (type !== NOTE) {
+          const newest = await this.newestTouchpoint(contactId);
+          const { error: updateError } = await this.client
+            .from('contacts')
+            .update({ last_interaction_date: newest })
+            .eq('id', contactId);
+          if (updateError) throw updateError;
+        }
+
+        telemetry.track('interaction.removed', { interactionType: type });
+        return { success: true, data: undefined, error: null };
+      } catch (err) {
+        const error = err as Error;
+        telemetry.trackError(error, 'InteractionsSDK.remove');
+        return { success: false, data: null, error };
+      }
+    });
+  }
+
+  // --- internals ---
+
+  /** interaction_date of the newest non-NOTE log, or null. */
+  private static async newestTouchpoint(contactId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from('interaction_logs')
+      .select('interaction_date')
+      .eq('contact_id', contactId)
+      .neq('interaction_type', NOTE)
+      .order('interaction_date', { ascending: false })
+      .limit(1);
+
+    if (error) throw error;
+    const rows = (data ?? []) as { interaction_date: string }[];
+    return rows[0]?.interaction_date ?? null;
+  }
+
+  /** Moves last_interaction_date forward to the newest touchpoint, never back. */
+  private static async advanceLastInteraction(contactId: string): Promise<void> {
+    const newest = await this.newestTouchpoint(contactId);
+    if (!newest) return;
+
+    const { error } = await this.client
+      .from('contacts')
+      .update({ last_interaction_date: newest })
+      .eq('id', contactId)
+      .or(`last_interaction_date.is.null,last_interaction_date.lt."${newest}"`);
+
+    if (error) throw error;
+  }
+}
+
+function mapRowToLog(row: InteractionLogRow): InteractionLog {
+  return {
+    id: row.id,
+    contactId: row.contact_id,
+    interactionType: row.interaction_type,
+    platform: row.platform ?? undefined,
+    summary: row.summary ?? undefined,
+    topics: row.topics ?? undefined,
+    sentimentScore: row.sentiment_score ?? undefined,
+    emotionalTone: row.emotional_tone ?? undefined,
+    interactionDate: row.interaction_date,
+    createdAt: row.created_at,
+  };
+}

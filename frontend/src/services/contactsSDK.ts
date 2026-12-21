@@ -26,7 +26,8 @@ export class ContactsSDK {
 
         if (error) throw error;
 
-        // Map snake_case rows to the camelCase Contact type
+        // Map database naming to frontend camelCase if needed
+        // Assuming types match or using a mapper
         const contacts: Contact[] = data.map(this.mapDatabaseToContact);
 
         return { success: true, data: contacts, error: null };
@@ -122,46 +123,6 @@ export class ContactsSDK {
         const error = err as Error;
         telemetry.trackError(error, 'ContactsSDK.deleteContact');
         return { success: false, data: null, error };
-      }
-    });
-  }
-
-  /**
-   * Log an interaction and update the contact's last_interaction_date.
-   */
-  static async updateInteraction(
-    contactId: string, 
-    date: Date, 
-    type: string
-  ): Promise<SDKResponse<void>> {
-    return telemetry.measure('ContactsSDK.updateInteraction', async () => {
-      try {
-        // 1. Log interaction
-        const { error: logError } = await this.client
-          .from('interaction_logs')
-          .insert({
-            contact_id: contactId,
-            interaction_date: date.toISOString(),
-            interaction_type: type
-          });
-
-        if (logError) throw logError;
-
-        // 2. Update contact last interaction
-        // healthScore is recalculated from this date when contacts are read
-        const { error: updateError } = await this.client
-          .from('contacts')
-          .update({ 
-            last_interaction_date: date.toISOString(),
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', contactId);
-
-        if (updateError) throw updateError;
-
-        return { success: true, data: undefined, error: null };
-      } catch (err) {
-        return { success: false, data: null, error: err as Error };
       }
     });
   }
