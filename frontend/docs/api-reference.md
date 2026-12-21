@@ -24,7 +24,8 @@ Logs a new interaction and updates the contact's `last_interaction_date`.
 - **Params**:
   - `contactId`: UUID
   - `date`: Interaction date
-  - `type`: 'CALL', 'MEETING', 'MESSAGE' -> 'WHATSAPP' | 'LINKEDIN', etc.
+  - `type`: an `interaction_logs.interaction_type` value allowed by `database/schema.sql`: `MESSAGE_SENT`, `MESSAGE_RECEIVED`, `CALL`, `VIDEO_CALL`, `MEETING`, `GIFT_SENT`, `GIFT_RECEIVED` or `NOTE`
+- **Returns**: `Promise<SDKResponse<void>>`
 
 ## 2. EventsSDK (`src/services/eventsSDK.ts`)
 
