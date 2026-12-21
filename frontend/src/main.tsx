@@ -3,18 +3,14 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ErrorBoundary } from './components/error-boundary'
+import { logger } from './lib/logger'
 import './styles/globals.css'
 
-// Register Service Worker for PWA
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then(
-      (registration) => {
-        console.log('SW registered: ', registration);
-      },
-      (registrationError) => {
-        console.log('SW registration failed: ', registrationError);
-      }
+      (registration) => logger.debug('Service worker registered', { scope: registration.scope }),
+      (error: Error) => logger.warn('Service worker registration failed', { error: error.message })
     );
   });
 }
