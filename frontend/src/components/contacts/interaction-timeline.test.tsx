@@ -1,0 +1,43 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
+import type { InteractionLog } from '@/types';
+
+const logs: InteractionLog[] = [
+  { id: 'l2', contactId: 'c1', interactionType: 'CALL', platform: 'PHONE', summary: 'Planned the trip',
+    interactionDate: '2026-06-15T12:00:00.000Z', createdAt: '' },
+  { id: 'l1', contactId: 'c1', interactionType: 'MESSAGE_SENT', platform: 'WHATSAPP',
+    interactionDate: '2026-06-01T12:00:00.000Z', createdAt: '' },
+];
+
+describe('InteractionTimeline', () => {
+  it('lists entries newest first with type, channel, date and note', () => {
+    render(<InteractionTimeline logs={logs} onDelete={vi.fn()} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(within(items[0]).getByText('Call')).toBeInTheDocument();
+    expect(within(items[0]).getByText(/Phone/)).toBeInTheDocument();
+    expect(within(items[0]).getByText(/15 Jun 2026/)).toBeInTheDocument();
+    expect(within(items[0]).getByText('Planned the trip')).toBeInTheDocument();
+    expect(within(items[1]).getByText('Message sent')).toBeInTheDocument();
+  });
+
+  it('deletes one entry', () => {
+    const onDelete = vi.fn();
+    render(<InteractionTimeline logs={logs} onDelete={onDelete} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' }));
+    expect(onDelete).toHaveBeenCalledWith('l2');
+  });
+
+  it('shows an empty state', () => {
+    render(<InteractionTimeline logs={[]} onDelete={vi.fn()} />);
+    expect(screen.getByText('No contact logged yet')).toBeInTheDocument();
+  });
+
+  it('shows loading and error states', () => {
+    const { rerender } = render(<InteractionTimeline logs={[]} isLoading onDelete={vi.fn()} />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    rerender(<InteractionTimeline logs={[]} error="offline" onDelete={vi.fn()} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('offline');
+  });
+});

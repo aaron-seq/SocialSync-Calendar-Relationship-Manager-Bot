@@ -20,6 +20,12 @@ import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor, getAutomationPolicyStyle } from '@/lib/utils';
 import { useContacts, useSelectedContact } from '@/bloc/contacts/contacts.bloc';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
+import { useInteractions, defaultInteractionFor, interactionTypeLabel } from '@/bloc/interactions/interactions.bloc';
+import type { QuickLogOptions } from '@/bloc/interactions/interactions.bloc';
+import { LogContactButton } from '@/components/contacts/log-contact-button';
+import { LogContactPanel } from '@/components/contacts/log-contact-panel';
+import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
+import { platformLabel } from '@/utils/interaction-labels';
 import { 
   Users, 
   Plus, 
@@ -48,8 +54,13 @@ const relationTypeColors: Record<string, string> = {
 
 export function Contacts() {
   const navigate = useNavigate();
-  const { contacts, isLoading, addContact, updateContact, deleteContact } = useContacts();
-  const { selectedContact, select, clear } = useSelectedContact();
+  const { contacts, isLoading, addContact, updateContact, deleteContact, refetch } = useContacts();
+  const { selectedContact: selectedSnapshot, select, clear } = useSelectedContact();
+  // Prefer the freshest copy from the list, so a new log updates the panel.
+  const selectedContact = selectedSnapshot
+    ? contacts.find(c => c.id === selectedSnapshot.id) ?? selectedSnapshot
+    : null;
+  const interactions = useInteractions(selectedContact?.id, { onChange: refetch });
   const { generateDraft, isGenerating } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
@@ -108,6 +119,44 @@ export function Contacts() {
     }
   };
   
+  const handleQuickLog = async (contact: Contact, options?: QuickLogOptions) => {
+    try {
+      const log = await interactions.quickLog(contact, options);
+      addToast({
+        type: 'success',
+        message: `Logged contact with ${contact.fullName}`,
+        duration: 8000,
+        action: { label: 'Undo', onClick: () => { void handleUndoLog(log.id); } },
+      });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not log contact' });
+    }
+  };
+
+  const handleUndoLog = async (logId: string) => {
+    try {
+      await interactions.undo(logId);
+      addToast({ type: 'info', message: 'Contact log removed' });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not undo' });
+    }
+  };
+
+  const handleDeleteLog = async (logId: string) => {
+    try {
+      await interactions.remove(logId);
+      addToast({ type: 'success', message: 'Contact log deleted' });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not delete log' });
+    }
+  };
+
+  const describeDefaultLog = (contact: Contact) => {
+    const { interactionType, platform } = defaultInteractionFor(contact);
+    const label = interactionTypeLabel(interactionType);
+    return platform ? `${label} via ${platformLabel(platform)}` : label;
+  };
+
   const handleContactClick = (contact: Contact) => {
     select(contact as Contact);
   };
@@ -269,6 +318,12 @@ export function Contacts() {
                       </span>
                     </div>
                     
+                    <LogContactButton
+                      contactName={contact.fullName}
+                      onLog={() => { void handleQuickLog(contact); }}
+                      isLogging={interactions.loggingContactId === contact.id}
+                    />
+
                     {/* More Button */}
                     <div className="relative">
                       <button 
@@ -394,6 +449,23 @@ export function Contacts() {
                   )}
                 </div>
                 
+                {/* Touchpoints */}
+                <div className="space-y-4 mb-6">
+                  <LogContactPanel
+                    key={selectedContact.id}
+                    defaultLabel={describeDefaultLog(selectedContact)}
+                    defaultType={defaultInteractionFor(selectedContact).interactionType}
+                    onLog={(options) => { void handleQuickLog(selectedContact, options); }}
+                    isLogging={interactions.loggingContactId === selectedContact.id}
+                  />
+                  <InteractionTimeline
+                    logs={interactions.logs}
+                    isLoading={interactions.isLoading}
+                    error={interactions.error}
+                    onDelete={(id) => { void handleDeleteLog(id); }}
+                  />
+                </div>
+
                 {/* Actions */}
                 <div className="space-y-2">
                   <button 

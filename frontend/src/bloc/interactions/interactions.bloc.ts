@@ -8,6 +8,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { InteractionsSDK } from '@/services/interactionsSDK';
 import { logger } from '@/lib/logger';
+export { INTERACTION_TYPE_OPTIONS, interactionTypeLabel } from '@/utils/interaction-labels';
 import type { Channel, Contact, InteractionLog, InteractionPlatform, InteractionType } from '@/types';
 
 // =============================================================================
@@ -17,21 +18,6 @@ import type { Channel, Contact, InteractionLog, InteractionPlatform, Interaction
 export const TIMELINE_LIMIT = 10;
 
 const MESSAGING_CHANNELS: readonly Channel[] = ['WHATSAPP', 'INSTAGRAM', 'EMAIL', 'SMS'];
-
-export const INTERACTION_TYPE_OPTIONS: { value: InteractionType; label: string }[] = [
-  { value: 'MESSAGE_SENT', label: 'Message sent' },
-  { value: 'MESSAGE_RECEIVED', label: 'Message received' },
-  { value: 'CALL', label: 'Call' },
-  { value: 'VIDEO_CALL', label: 'Video call' },
-  { value: 'MEETING', label: 'Met up' },
-  { value: 'GIFT_SENT', label: 'Gift sent' },
-  { value: 'GIFT_RECEIVED', label: 'Gift received' },
-  { value: 'NOTE', label: 'Note' },
-];
-
-export function interactionTypeLabel(type: InteractionType): string {
-  return INTERACTION_TYPE_OPTIONS.find(o => o.value === type)?.label ?? type;
-}
 
 /** The one-tap default: a message on the contact's preferred messaging channel. */
 export function defaultInteractionFor(contact: Pick<Contact, 'defaultChannel'>): {

@@ -1,0 +1,100 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Contacts } from '@/pages/contacts';
+import { useContacts } from '@/bloc/contacts/contacts.bloc';
+import { useInteractions } from '@/bloc/interactions/interactions.bloc';
+import type { Contact, InteractionLog } from '@/types';
+
+vi.mock('@/bloc/contacts/contacts.bloc', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bloc/contacts/contacts.bloc')>(),
+  useContacts: vi.fn(),
+}));
+vi.mock('@/bloc/interactions/interactions.bloc', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bloc/interactions/interactions.bloc')>(),
+  useInteractions: vi.fn(),
+}));
+vi.mock('@/bloc/messages/messages.bloc', () => ({
+  useDrafts: () => ({ generateDraft: vi.fn(), isGenerating: false }),
+}));
+
+const base: Contact = {
+  id: 'c1', userId: 'u1', fullName: 'Alex Kim', relationType: 'FRIEND', intimacyLevel: 5,
+  defaultChannel: 'SMS', defaultAutoPolicy: 'ALWAYS_REVIEW', healthScore: 50, ghostingRiskScore: 0,
+  createdAt: '', updatedAt: '',
+};
+const second: Contact = { ...base, id: 'c2', fullName: 'Sam Lee', email: 'sam@example.com', relationType: 'WORK' };
+
+const timeline: InteractionLog[] = [
+  { id: 'l1', contactId: 'c1', interactionType: 'CALL', platform: 'PHONE',
+    interactionDate: '2026-06-15T12:00:00.000Z', createdAt: '' },
+];
+
+const quickLog = vi.fn();
+const undo = vi.fn();
+const remove = vi.fn();
+const refetch = vi.fn();
+
+function renderPage() {
+  return render(<MemoryRouter><Contacts /></MemoryRouter>);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  quickLog.mockResolvedValue({ ...timeline[0], id: 'l2' });
+  undo.mockResolvedValue(undefined);
+  remove.mockResolvedValue(undefined);
+  vi.mocked(useContacts).mockReturnValue({
+    contacts: [base, second], isLoading: false, error: null, refetch,
+    addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
+  });
+  vi.mocked(useInteractions).mockImplementation((contactId) => ({
+    logs: contactId ? timeline : [], isLoading: false, error: null, loggingContactId: null,
+    refetch: vi.fn(), quickLog, remove, undo,
+  }));
+});
+
+describe('Contacts page: touchpoint log', () => {
+  it('refreshes contacts after a log and passes the selected contact to the timeline', () => {
+    renderPage();
+    expect(useInteractions).toHaveBeenLastCalledWith(undefined, { onChange: refetch });
+    fireEvent.click(screen.getByText('Sam Lee'));
+    expect(useInteractions).toHaveBeenLastCalledWith('c2', { onChange: refetch });
+  });
+
+  it('logs from the row in one tap and offers undo', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Log contact with Alex Kim' }));
+    expect(quickLog).toHaveBeenCalledWith(base, undefined);
+    expect(await screen.findByText('Logged contact with Alex Kim')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(undo).toHaveBeenCalledWith('l2');
+    expect(await screen.findByText('Contact log removed')).toBeInTheDocument();
+  });
+
+  it('shows an error when logging fails', async () => {
+    quickLog.mockRejectedValue(new Error('Network down'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Log contact with Alex Kim' }));
+    expect(await screen.findByText('Network down')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('shows the recent-contact timeline in the detail panel, with delete and a detailed log', async () => {
+    renderPage();
+    fireEvent.click(screen.getByText('Alex Kim'));
+    const timelineList = screen.getByRole('list');
+    expect(within(timelineList).getByText('Call')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('l1'));
+    expect(await screen.findByText('Contact log deleted')).toBeInTheDocument();
+
+    expect(screen.getByText('Message sent via SMS, today')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'MEETING' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+    expect(quickLog).toHaveBeenCalledWith(base, { interactionType: 'MEETING', summary: undefined });
+  });
+});
