@@ -17,7 +17,7 @@ import { GlassCard } from '@/components/ui/glass-card';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useContacts, countCriticalContacts, calculateAverageHealth } from '@/bloc/contacts/contacts.bloc';
-import { useEvents, calculateDaysUntil } from '@/bloc/events/events.bloc';
+import { useEvents, calculateDaysUntil, getEventsInRange } from '@/bloc/events/events.bloc';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -73,9 +73,7 @@ export function Dashboard() {
   const averageHealth = calculateAverageHealth(contacts);
   
   // Get upcoming events (next 30 days)
-  const upcomingEvents = events
-    .filter(e => calculateDaysUntil(e.eventDate) >= 0 && calculateDaysUntil(e.eventDate) <= 30)
-    .slice(0, 5);
+  const upcomingEvents = getEventsInRange(events, 30).slice(0, 5);
   
   const isLoading = contactsLoading || eventsLoading;
   
