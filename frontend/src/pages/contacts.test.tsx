@@ -26,9 +26,10 @@ const base: Contact = {
 };
 const second: Contact = { ...base, id: 'c2', fullName: 'Sam Lee', email: 'sam@example.com', relationType: 'WORK' };
 
+// Local time (no Z) so the formatted date is the same in every time zone.
 const timeline: InteractionLog[] = [
   { id: 'l1', contactId: 'c1', interactionType: 'CALL', platform: 'PHONE',
-    interactionDate: '2026-06-15T12:00:00.000Z', createdAt: '' },
+    interactionDate: '2026-06-15T12:00:00', createdAt: '' },
 ];
 
 const quickLog = vi.fn();

@@ -3,11 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
 import type { InteractionLog } from '@/types';
 
+// Local-time fixtures (no Z): the timeline formats in local time, so a UTC
+// noon would read as the next day at UTC+12 and later.
 const logs: InteractionLog[] = [
   { id: 'l2', contactId: 'c1', interactionType: 'CALL', platform: 'PHONE', summary: 'Planned the trip',
-    interactionDate: '2026-06-15T12:00:00.000Z', createdAt: '' },
+    interactionDate: '2026-06-15T12:00:00', createdAt: '' },
   { id: 'l1', contactId: 'c1', interactionType: 'MESSAGE_SENT', platform: 'WHATSAPP',
-    interactionDate: '2026-06-01T12:00:00.000Z', createdAt: '' },
+    interactionDate: '2026-06-01T12:00:00', createdAt: '' },
 ];
 
 describe('InteractionTimeline', () => {
