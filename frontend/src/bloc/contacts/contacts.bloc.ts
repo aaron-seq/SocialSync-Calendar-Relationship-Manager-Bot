@@ -104,11 +104,13 @@ export function useContacts() {
       });
       telemetry.track('contacts.loaded', { count: result.data.length });
     } else {
-      setState({
-        contacts: [],
+      // Keep whatever is on screen: a failed background refetch must not
+      // empty the list (it would read as "No contacts yet").
+      setState(prev => ({
+        contacts: prev.contacts,
         isLoading: false,
         error: result.error.message,
-      });
+      }));
       logger.error('Failed to load contacts', { error: result.error });
     }
   }, []);

@@ -145,6 +145,16 @@ describe('Contacts page: log saved but not synced', () => {
   });
 });
 
+describe('Contacts page: refresh failure', () => {
+  it('keeps the list on screen and says the refresh failed', () => {
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), error: 'offline' });
+    renderPage();
+    expect(screen.getByText('Alex Kim')).toBeInTheDocument();
+    expect(screen.queryByText('No contacts yet')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not refresh contacts/i);
+  });
+});
+
 describe('Contacts page: cadence', () => {
   it('shows a due chip on each row and the cadence in the detail panel', () => {
     const recent = { ...base, lastInteractionDate: subDays(new Date(), 40).toISOString() };

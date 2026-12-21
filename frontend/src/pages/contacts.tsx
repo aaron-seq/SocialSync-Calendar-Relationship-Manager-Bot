@@ -71,7 +71,7 @@ const relationTypeColors: Record<string, string> = {
 
 export function Contacts() {
   const navigate = useNavigate();
-  const { contacts, isLoading, addContact, updateContact, deleteContact, refetch } = useContacts();
+  const { contacts, isLoading, error: contactsError, addContact, updateContact, deleteContact, refetch } = useContacts();
   const { selectedContact: selectedSnapshot, select, clear } = useSelectedContact();
   // Prefer the freshest copy from the list, so a new log updates the panel.
   const selectedContact = selectedSnapshot
@@ -239,6 +239,12 @@ export function Contacts() {
         </button>
       </div>
       
+      {contactsError && (
+        <div role="alert" className="px-4 py-3 rounded-xl bg-toxic-rose/10 border border-toxic-rose/30 text-sm text-toxic-rose">
+          {contacts.length > 0 ? 'Could not refresh contacts' : 'Could not load contacts'}: {contactsError}
+        </div>
+      )}
+
       {/* Search & Filter */}
       <div className="flex gap-3">
         <div className="relative flex-1">

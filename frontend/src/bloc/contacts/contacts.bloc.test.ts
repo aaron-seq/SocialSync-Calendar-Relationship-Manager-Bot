@@ -51,3 +51,22 @@ it('refetches in the background without returning to the loading state', async (
   await act(async () => { finish(); });
   expect(result.current.contacts).toHaveLength(2);
 });
+
+it('keeps the list and reports the error when a background refetch fails', async () => {
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [person('Ann', 1), person('Ben', 2)], error: null });
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.contacts).toHaveLength(2));
+
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: false, data: null, error: new Error('offline') });
+  await act(async () => { await result.current.refetch(); });
+
+  expect(result.current.contacts.map(c => c.fullName)).toEqual(['Ben', 'Ann']);
+  expect(result.current.error).toBe('offline');
+  expect(result.current.isLoading).toBe(false);
+
+  // The next successful refetch clears the error.
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [person('Ann', 1)], error: null });
+  await act(async () => { await result.current.refetch(); });
+  expect(result.current.error).toBeNull();
+  expect(result.current.contacts).toHaveLength(1);
+});
