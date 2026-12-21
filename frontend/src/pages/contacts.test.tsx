@@ -36,8 +36,8 @@ const undo = vi.fn();
 const remove = vi.fn();
 const refetch = vi.fn();
 
-function renderPage() {
-  return render(<MemoryRouter><Contacts /></MemoryRouter>);
+function renderPage(path = '/contacts') {
+  return render(<MemoryRouter initialEntries={[path]}><Contacts /></MemoryRouter>);
 }
 
 beforeEach(() => {
@@ -112,3 +112,59 @@ describe('Contacts page: cadence', () => {
   });
 });
 
+
+describe('Contacts page: search, tags and filters', () => {
+  const tagged = { ...base, tags: ['climbing', 'work'] };
+  const overdue = { ...second, lastInteractionDate: subDays(new Date(), 40).toISOString() };
+  const third: Contact = { ...base, id: 'c3', fullName: 'Kai Ono', relationType: 'FAMILY', tags: ['family'] };
+
+  beforeEach(() => {
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [tagged, overdue, third] });
+  });
+
+  it('shows tags on contact rows', () => {
+    renderPage();
+    expect(screen.getByText('#climbing')).toBeInTheDocument();
+    expect(screen.getByText('#family')).toBeInTheDocument();
+  });
+
+  it('searches email and tags', () => {
+    renderPage();
+    const search = screen.getByPlaceholderText('Search name, email or tag...');
+    fireEvent.change(search, { target: { value: 'SAM@example' } });
+    expect(screen.getByText('Sam Lee')).toBeInTheDocument();
+    expect(screen.queryByText('Alex Kim')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'climb' } });
+    expect(screen.getByText('Alex Kim')).toBeInTheDocument();
+    expect(screen.queryByText('Sam Lee')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'nobody' } });
+    expect(screen.getByText('No contacts found')).toBeInTheDocument();
+  });
+
+  it('filters with the Filter menu', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.change(screen.getByLabelText('Relationship'), { target: { value: 'FAMILY' } });
+    expect(screen.getByText('Kai Ono')).toBeInTheDocument();
+    expect(screen.queryByText('Alex Kim')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Relationship'), { target: { value: 'ALL' } });
+    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'work' } });
+    expect(screen.getByText('Alex Kim')).toBeInTheDocument();
+    expect(screen.queryByText('Kai Ono')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Due'), { target: { value: 'overdue' } });
+    expect(screen.getByText('Sam Lee')).toBeInTheDocument();
+    expect(screen.queryByText('Alex Kim')).not.toBeInTheDocument();
+  });
+
+  it('opens with the reach-out filter from the dashboard link', () => {
+    renderPage('/contacts?due=reach_out');
+    expect(screen.getByRole('button', { name: 'Filter (1 on)' })).toBeInTheDocument();
+    expect(screen.getByText('Sam Lee')).toBeInTheDocument();
+    expect(screen.queryByText('Alex Kim')).not.toBeInTheDocument();
+  });
+});

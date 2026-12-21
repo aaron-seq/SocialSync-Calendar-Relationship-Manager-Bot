@@ -11,14 +11,24 @@
  */
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { GlassCard, ClickableGlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ContactForm } from '@/components/forms/contact-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor, getAutomationPolicyStyle } from '@/lib/utils';
-import { useContacts, useSelectedContact } from '@/bloc/contacts/contacts.bloc';
+import {
+  useContacts,
+  useSelectedContact,
+  filterContactsByQuery,
+  filterContacts,
+  parseDueFilter,
+  DEFAULT_CONTACT_FILTERS,
+} from '@/bloc/contacts/contacts.bloc';
+import type { ContactFilters } from '@/bloc/contacts/contacts.bloc';
+import { ContactFilterMenu } from '@/components/contacts/contact-filter-menu';
+import { collectTags } from '@/utils/tags';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
 import { useInteractions, defaultInteractionFor, interactionTypeLabel } from '@/bloc/interactions/interactions.bloc';
 import type { QuickLogOptions } from '@/bloc/interactions/interactions.bloc';
@@ -33,7 +43,6 @@ import {
   Users, 
   Plus, 
   Search, 
-  Filter,
   Phone,
   Mail,
   Instagram,
@@ -67,16 +76,19 @@ export function Contacts() {
   const { generateDraft, isGenerating } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
+  const [searchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState('');
+  const [filters, setFilters] = useState<ContactFilters>(() => ({
+    ...DEFAULT_CONTACT_FILTERS,
+    due: parseDueFilter(searchParams.get('due')),
+  }));
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | undefined>(undefined);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
   
-  // Filter contacts by search query
-  const filteredContacts = contacts.filter(contact =>
-    contact.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    contact.nickname?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const allTags = collectTags(contacts);
+  // Search and filters live in the contacts bloc.
+  const filteredContacts = filterContacts(filterContactsByQuery(contacts, searchQuery), filters);
   
   const handleAddContact = () => {
     setEditingContact(undefined);
@@ -217,16 +229,13 @@ export function Contacts() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-moon-dust" />
           <input
             type="text"
-            placeholder="Search contacts..."
+            placeholder="Search name, email or tag..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors"
           />
         </div>
-        <button className="btn-neon flex items-center gap-2">
-          <Filter className="w-4 h-4" />
-          Filter
-        </button>
+        <ContactFilterMenu filters={filters} onChange={setFilters} tags={allTags} />
       </div>
       
       {/* Main Layout */}
@@ -246,7 +255,7 @@ export function Contacts() {
             <GlassCard className="p-12 text-center">
               <Users className="w-12 h-12 text-moon-dust/50 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-moon-dust">No contacts found</h3>
-              <p className="text-sm text-moon-dust/70 mt-1">Try a different search term</p>
+              <p className="text-sm text-moon-dust/70 mt-1">Try a different search or filter</p>
             </GlassCard>
           )}
           
@@ -286,7 +295,7 @@ export function Contacts() {
                           <span className="text-sm text-moon-dust">({contact.nickname})</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 mt-1">
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
                         <span className={cn(
                           'px-2 py-0.5 rounded-md text-xs font-medium',
                           relationTypeColors[contact.relationType]
@@ -301,6 +310,13 @@ export function Contacts() {
                         </span>
                         <DueChip cadence={getCadence(contact, now)} />
                       </div>
+                      {contact.tags && contact.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1">
+                          {contact.tags.map(tag => (
+                            <span key={tag} className="text-xs text-neon-violet/80">#{tag}</span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                     
                     {/* Health Score */}
@@ -526,6 +542,7 @@ export function Contacts() {
         }}
         onSubmit={handleFormSubmit}
         editContact={editingContact}
+        tagSuggestions={allTags}
       />
     </div>
   );
