@@ -83,6 +83,9 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
   const [healthScore, setHealthScore] = useState(50);
   const [notes, setNotes] = useState('');
   const [tags, setTags] = useState<string[]>([]);
+  // Editing: stored tags are saved exactly as they are unless the user changes
+  // the tags field; only then is the (normalised) list from the field saved.
+  const [tagsEdited, setTagsEdited] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -119,6 +122,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
         setNotes('');
         setTags([]);
       }
+      setTagsEdited(false);
       setErrors({});
       setSubmitError(null);
     }
@@ -169,7 +173,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
         healthScore,
         ghostingRiskScore: editContact?.ghostingRiskScore ?? 0,
         notes: notes.trim() || undefined,
-        tags,
+        tags: editContact && !tagsEdited ? editContact.tags : tags,
       };
       
       logger.info(isEditing ? 'Updating contact' : 'Creating contact', { fullName });
@@ -470,7 +474,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
           <label htmlFor="tags" className="block text-sm text-moon-dust mb-1">
             Tags
           </label>
-          <TagsInput id="tags" value={tags} onChange={setTags} suggestions={tagSuggestions} />
+          <TagsInput id="tags" value={tags} onChange={(next) => { setTags(next); setTagsEdited(true); }} suggestions={tagSuggestions} />
           <p className="text-xs text-moon-dust/50 mt-1">Optional. Press Enter or type a comma to add.</p>
         </div>
         

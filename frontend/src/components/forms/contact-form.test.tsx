@@ -66,6 +66,29 @@ describe('ContactForm tags', () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ tags: ['work', 'climbing'] }));
   });
 
+  it('keeps stored tags exactly as they are when only the name is edited', () => {
+    const onSubmit = vi.fn();
+    const stored = ['Work', 'x'.repeat(40)];
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} editContact={{ ...existing, tags: stored }} />);
+    fireEvent.change(screen.getByLabelText(/^Full Name/), { target: { value: 'Alex Kim-Park' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    expect(onSubmit).toHaveBeenCalledOnce();
+    const submitted = onSubmit.mock.calls[0][0];
+    expect(submitted.fullName).toBe('Alex Kim-Park');
+    expect(submitted.tags).toEqual(['Work', 'x'.repeat(40)]);
+  });
+
+  it('normalises the list once the tags are edited', () => {
+    const onSubmit = vi.fn();
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} editContact={{ ...existing, tags: ['Work', 'x'.repeat(40)] }} />);
+    const input = screen.getByLabelText('Tags');
+    fireEvent.change(input, { target: { value: 'Climbing' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ tags: ['work', 'climbing'] }));
+  });
+
   it('saves an empty list for a new contact with no tags', () => {
     const onSubmit = vi.fn();
     render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} />);
