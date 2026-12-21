@@ -273,6 +273,40 @@ describe('InteractionsSDK.remove', () => {
     expect(contactUpdates()).toHaveLength(0);
   });
 
+  it('fails when the delete fails, without touching the contact', async () => {
+    respond = q => (isDelete(q) ? { data: null, error: new Error('rls') } : { data: null, error: null });
+    const result = await InteractionsSDK.remove('log-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('rls');
+    expect(queries.some(isNewestLookup)).toBe(false);
+    expect(contactUpdates()).toHaveLength(0);
+  });
+
+  it('fails when the newest-touchpoint lookup fails', async () => {
+    respond = q => {
+      if (isDelete(q)) return { data: [{ contact_id: 'c1', interaction_type: 'CALL' }], error: null };
+      if (isNewestLookup(q)) return { data: null, error: new Error('lookup failed') };
+      return { data: null, error: null };
+    };
+    const result = await InteractionsSDK.remove('log-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('lookup failed');
+    expect(contactUpdates()).toHaveLength(0);
+  });
+
+  it('fails when the contact cannot be updated', async () => {
+    respond = q => {
+      if (isDelete(q)) return { data: [{ contact_id: 'c1', interaction_type: 'CALL' }], error: null };
+      if (isNewestLookup(q)) return { data: [{ interaction_date: '2026-06-01T09:00:00.000Z' }], error: null };
+      if (q.table === 'contacts') return { data: null, error: new Error('update failed') };
+      return { data: null, error: null };
+    };
+    const result = await InteractionsSDK.remove('log-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('update failed');
+    expect(contactUpdates()).toHaveLength(1);
+  });
+
   it('fails when no row was deleted', async () => {
     respond = () => ({ data: [], error: null });
     const result = await InteractionsSDK.remove('missing');

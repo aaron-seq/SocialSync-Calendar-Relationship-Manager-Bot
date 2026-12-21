@@ -47,6 +47,47 @@ describe('TagsInput', () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
+  it('ignores Enter on an empty or blank draft and clears it', () => {
+    const onChange = vi.fn();
+    render(<Harness initial={['work']} onChange={onChange} />);
+    const input = screen.getByLabelText('Tags');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.change(input, { target: { value: '   ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input).toHaveValue('');
+    expect(screen.getByText('work')).toBeInTheDocument();
+  });
+
+  it('removes the last tag with Backspace only when the field is empty', () => {
+    const onChange = vi.fn();
+    render(<Harness initial={['work', 'family', 'gym']} onChange={onChange} />);
+    const input = screen.getByLabelText('Tags');
+    fireEvent.change(input, { target: { value: 'g' } });
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(onChange).toHaveBeenLastCalledWith(['work', 'family']);
+    expect(screen.queryByText('gym')).not.toBeInTheDocument();
+  });
+
+  it('commits the draft on blur and does nothing for a blank one', () => {
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    const input = screen.getByLabelText('Tags');
+    fireEvent.change(input, { target: { value: '  ' } });
+    fireEvent.blur(input);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input).toHaveValue('');
+
+    fireEvent.change(input, { target: { value: ' Book Club ' } });
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenLastCalledWith(['book club']);
+    expect(input).toHaveValue('');
+  });
+
   it('explains refused tags', () => {
     const initial = Array.from({ length: 20 }, (_, i) => `t${i}`);
     render(<Harness initial={initial} />);
