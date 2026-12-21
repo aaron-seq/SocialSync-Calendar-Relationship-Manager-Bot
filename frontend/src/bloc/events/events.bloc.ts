@@ -100,15 +100,20 @@ export function useEvents() {
     }
   }, [fetchEvents]);
 
-  const updateEvent = useCallback(async (_id: string, _updates: Partial<Event>) => {
-    // TODO: Implement in SDK
-    fetchEvents();
-    return null;
-  }, [fetchEvents]);
+  // No SDK support or caller yet. Fail loudly rather than report a save that never happened.
+  const updateEvent = useCallback(async (_id: string, _updates: Partial<Event>): Promise<never> => {
+    throw new Error('Editing events is not supported yet');
+  }, []);
 
-  const deleteEvent = useCallback(async (_id: string) => {
-    // TODO: Implement in SDK
+  /**
+   * Deletes the event row and with it every occurrence of a recurring event.
+   * Pass the base row id (`seriesId`). Resolves `true` on success; rejects with
+   * the SDK error otherwise. Refetches either way so the list matches the database.
+   */
+  const deleteEvent = useCallback(async (seriesId: string) => {
+    const result = await EventsSDK.deleteEvent(seriesId);
     fetchEvents();
+    if (!result.success) throw result.error;
     return true;
   }, [fetchEvents]);
 
