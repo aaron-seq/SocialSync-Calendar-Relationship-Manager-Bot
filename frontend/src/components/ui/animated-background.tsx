@@ -38,8 +38,6 @@ export function AnimatedBackground() {
         className="absolute top-[40%] left-[60%] w-[30vw] h-[30vw] rounded-full bg-cyber-emerald/10 blur-[80px]"
       />
 
-      {/* Grid Overlay */}
-      <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" style={{ opacity: 0.03 }} />
       
       {/* Noise Texture */}
       <div className="absolute inset-0 opacity-[0.02] mix-blend-overlay bg-[url('/noise.png')]" />

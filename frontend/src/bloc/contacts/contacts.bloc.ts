@@ -3,7 +3,7 @@ import { ContactsSDK } from '@/services/contactsSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
-import type { Contact, ContactWithMetrics } from '@/types';
+import type { Contact } from '@/types';
 
 // =============================================================================
 // STATE TYPES
@@ -18,19 +18,6 @@ interface ContactsState {
 // =============================================================================
 // BUSINESS LOGIC FUNCTIONS
 // =============================================================================
-
-export function calculateContactMetrics(contact: Contact): ContactWithMetrics {
-  const daysSinceLastInteraction = contact.lastInteractionDate
-    ? Math.floor((Date.now() - new Date(contact.lastInteractionDate).getTime()) / (1000 * 60 * 60 * 24))
-    : undefined;
-  
-  return {
-    ...contact,
-    upcomingEventsCount: 0, // In real app, join with events
-    pendingMessagesCount: 0, // In real app, join with queue
-    daysSinceLastInteraction,
-  };
-}
 
 export function filterContactsByQuery(contacts: Contact[], query: string): Contact[] {
   if (!query.trim()) return contacts;

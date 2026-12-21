@@ -7,7 +7,6 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  calculateContactMetrics,
   countCriticalContacts,
   calculateAverageHealth,
   filterContactsByQuery,
@@ -40,38 +39,6 @@ const mockContacts: Contact[] = [
   { ...mockContact, id: '3', fullName: 'Charlie', healthScore: 55 },
   { ...mockContact, id: '4', fullName: 'Diana', healthScore: 35 },
 ];
-
-// =============================================================================
-// TESTS: calculateContactMetrics
-// =============================================================================
-
-describe('calculateContactMetrics', () => {
-  it('should add computed fields to contact', () => {
-    const result = calculateContactMetrics(mockContact);
-    
-    expect(result).toHaveProperty('upcomingEventsCount');
-    expect(result).toHaveProperty('pendingMessagesCount');
-    expect(result.upcomingEventsCount).toBe(0);
-    expect(result.pendingMessagesCount).toBe(0);
-  });
-
-  it('should calculate days since last interaction when date exists', () => {
-    const contactWithDate: Contact = {
-      ...mockContact,
-      lastInteractionDate: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(), // 5 days ago
-    };
-    
-    const result = calculateContactMetrics(contactWithDate);
-    
-    expect(result.daysSinceLastInteraction).toBe(5);
-  });
-
-  it('should return undefined for days since last interaction when no date', () => {
-    const result = calculateContactMetrics(mockContact);
-    
-    expect(result.daysSinceLastInteraction).toBeUndefined();
-  });
-});
 
 // =============================================================================
 // TESTS: countCriticalContacts

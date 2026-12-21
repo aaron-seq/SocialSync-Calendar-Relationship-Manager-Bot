@@ -208,15 +208,6 @@ export interface InteractionLog {
 // =============================================================================
 
 /**
- * Contact with additional computed fields for UI display.
- */
-export interface ContactWithMetrics extends Contact {
-  upcomingEventsCount: number;
-  pendingMessagesCount: number;
-  daysSinceLastInteraction?: number;
-}
-
-/**
  * Event with contact information for calendar views.
  */
 export interface EventWithContact extends Event {
@@ -241,25 +232,6 @@ export interface DraftWithContext extends Draft {
 // =============================================================================
 // API TYPES - Request/Response shapes
 // =============================================================================
-
-/**
- * Pagination parameters for list endpoints.
- */
-export interface PaginationParams {
-  page: number;
-  limit: number;
-}
-
-/**
- * Paginated response wrapper.
- */
-export interface PaginatedResponse<T> {
-  data: T[];
-  total: number;
-  page: number;
-  limit: number;
-  hasMore: boolean;
-}
 
 /**
  * API error response structure.

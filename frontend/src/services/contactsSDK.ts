@@ -3,7 +3,6 @@ import { getSupabaseClient, getUserId } from './supabase.service';
 import { telemetry } from '@/utils/telemetry';
 import { calculateHealthScore, calculateGhostingRisk } from '@/utils/relationship-math';
 import type { Contact } from '@/types';
-// import { Database } from '@/types/database.types'; // Not used in this file yet
 export type SDKResponse<T> = 
   | { success: true; data: T; error: null }
   | { success: false; data: null; error: Error };

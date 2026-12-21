@@ -122,32 +122,3 @@ export function startTimer(operation: string) {
     },
   };
 }
-
-/**
- * Wrap an async function with automatic error logging.
- * The error is re-thrown after logging.
- * 
- * Usage:
- * ```typescript
- * const safeFetch = withErrorLogging(fetchContacts, 'fetchContacts');
- * const result = await safeFetch();
- * ```
- */
-export function withErrorLogging<T extends (...args: unknown[]) => Promise<unknown>>(
-  fn: T,
-  operation: string
-): T {
-  return (async (...args: Parameters<T>) => {
-    try {
-      return await fn(...args);
-    } catch (error) {
-      const err = error as Error;
-      logger.error(`${operation} failed`, {
-        error: err.message,
-        stack: err.stack,
-        args: args.length > 0 ? args : undefined,
-      });
-      throw error;
-    }
-  }) as T;
-}
