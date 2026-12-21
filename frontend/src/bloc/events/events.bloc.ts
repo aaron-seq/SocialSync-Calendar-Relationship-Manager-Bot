@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { EventsSDK } from '@/services/eventsSDK';
 import { logger } from '@/lib/logger';
@@ -48,6 +48,10 @@ export function useEvents() {
     error: null,
   });
 
+  // Only the first load shows the loading state. Later refetches (after a
+  // write or a realtime event) keep the current list, and any open form, on screen.
+  const hasLoadedRef = useRef(false);
+
   const fetchEvents = useCallback(async () => {
     // Nothing to fetch without a database. Avoids a throw-and-log storm on
     // first paint when the app is unconfigured.
@@ -56,10 +60,11 @@ export function useEvents() {
       return;
     }
 
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current, error: null }));
 
     // SDK handles mapping and error normalization
     const result = await EventsSDK.getEvents();
+    hasLoadedRef.current = true;
 
     if (result.success) {
       setState({
