@@ -78,6 +78,11 @@ describe('buildPrompt', () => {
     expect(prompt).toContain('Congratulations on the new job');
   });
 
+  it('should keep tags out of the prompt', () => {
+    const prompt = buildPrompt({ ...mockContact, tags: ['private-tag-xyz'] }, null);
+    expect(prompt).not.toContain('private-tag-xyz');
+  });
+
   it('should include contact notes for personalization', () => {
     const prompt = buildPrompt(mockContact, null);
     expect(prompt).toContain('Best friend from college');

@@ -6,7 +6,7 @@ This document outlines the core SDK methods available for interacting with the b
 
 ### `getContacts()`
 
-Fetches all contacts, automatically calculating `healthScore` and `ghostingRiskScore` based on interaction history.
+Fetches all contacts ordered by `full_name`, recalculating `healthScore` (once a contact has a last-contact date) and `ghostingRiskScore` from `last_interaction_date`. The contacts bloc re-sorts by cadence urgency (`utils/cadence.ts`), most overdue first.
 
 - **Returns**: `Promise<SDKResponse<Contact[]>>`
 
