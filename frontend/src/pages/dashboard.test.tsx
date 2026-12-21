@@ -1,0 +1,103 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { subDays } from 'date-fns';
+import { Dashboard } from '@/pages/dashboard';
+import { useContacts } from '@/bloc/contacts/contacts.bloc';
+import { useInteractions } from '@/bloc/interactions/interactions.bloc';
+import type { Contact } from '@/types';
+
+vi.mock('@/bloc/contacts/contacts.bloc', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bloc/contacts/contacts.bloc')>(),
+  useContacts: vi.fn(),
+}));
+vi.mock('@/bloc/interactions/interactions.bloc', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bloc/interactions/interactions.bloc')>(),
+  useInteractions: vi.fn(),
+}));
+vi.mock('@/bloc/events/events.bloc', async importOriginal => ({
+  ...await importOriginal<typeof import('@/bloc/events/events.bloc')>(),
+  useEvents: () => ({ events: [], isLoading: false }),
+}));
+vi.mock('@/bloc/messages/messages.bloc', () => ({
+  useDrafts: () => ({ drafts: [], isGenerating: false, generateDraft: vi.fn() }),
+}));
+vi.mock('@/components/orbit-view/orbit-view', () => ({ OrbitView: () => null }));
+
+const person = (i: number, daysAgo: number | null): Contact => ({
+  id: `c${i}`, userId: 'u1', fullName: `Person ${i}`, relationType: 'FRIEND', intimacyLevel: 5,
+  defaultChannel: 'SMS', defaultAutoPolicy: 'ALWAYS_REVIEW', healthScore: 50, ghostingRiskScore: 0,
+  lastInteractionDate: daysAgo === null ? undefined : subDays(new Date(), daysAgo).toISOString(),
+  createdAt: '', updatedAt: '',
+});
+
+const quickLog = vi.fn();
+const undo = vi.fn();
+const refetch = vi.fn();
+
+function Where() {
+  const location = useLocation();
+  return <p>at {location.pathname}{location.search}</p>;
+}
+
+function renderDashboard() {
+  return render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/contacts" element={<Where />} />
+      </Routes>
+    </MemoryRouter>
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  const contacts = [
+    ...Array.from({ length: 7 }, (_, i) => person(i, 40 + i)),
+    person(20, null),
+    person(21, 1),
+  ];
+  vi.mocked(useContacts).mockReturnValue({
+    contacts, isLoading: false, error: null, refetch,
+    addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
+  });
+  quickLog.mockResolvedValue({ id: 'log-1' });
+  undo.mockResolvedValue(undefined);
+  vi.mocked(useInteractions).mockReturnValue({
+    logs: [], isLoading: false, error: null, loggingContactId: null,
+    refetch: vi.fn(), quickLog, remove: undo, undo,
+  });
+});
+
+describe('Dashboard: Reach out today', () => {
+  it('shows the 5 most overdue, never the never-contacted, and links to all', () => {
+    renderDashboard();
+    expect(useInteractions).toHaveBeenCalledWith(null, { onChange: refetch });
+    const card = screen.getByText('Reach out today').closest('div')!.parentElement!;
+    expect(card.querySelectorAll('li')).toHaveLength(5);
+    expect(screen.getByText('Person 6')).toBeInTheDocument();
+    expect(screen.queryByText('Person 1')).not.toBeInTheDocument();
+    expect(screen.queryByText('Person 20')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'View all 7' }));
+    expect(screen.getByText('at /contacts?due=reach_out')).toBeInTheDocument();
+  });
+
+  it('quick-logs from the card with undo', async () => {
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: 'Log contact with Person 6' }));
+    expect(quickLog).toHaveBeenCalledWith(expect.objectContaining({ id: 'c6' }));
+    expect(await screen.findByText('Logged contact with Person 6')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(undo).toHaveBeenCalledWith('log-1');
+    expect(await screen.findByText('Contact log removed')).toBeInTheDocument();
+  });
+
+  it('reports a failed quick log', async () => {
+    quickLog.mockRejectedValue(new Error('Offline'));
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: 'Log contact with Person 6' }));
+    expect(await screen.findByText('Offline')).toBeInTheDocument();
+  });
+});

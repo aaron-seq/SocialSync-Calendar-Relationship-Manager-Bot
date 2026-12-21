@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { subDays } from 'date-fns';
 import { Contacts } from '@/pages/contacts';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { useInteractions } from '@/bloc/interactions/interactions.bloc';
@@ -98,3 +99,16 @@ describe('Contacts page: touchpoint log', () => {
     expect(quickLog).toHaveBeenCalledWith(base, { interactionType: 'MEETING', summary: undefined });
   });
 });
+
+describe('Contacts page: cadence', () => {
+  it('shows a due chip on each row and the cadence in the detail panel', () => {
+    const recent = { ...base, lastInteractionDate: subDays(new Date(), 40).toISOString() };
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [recent, second] });
+    renderPage();
+    expect(screen.getByText('Overdue by 8 days')).toBeInTheDocument();
+    expect(screen.getByText('No contact logged yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Alex Kim'));
+    expect(screen.getByText('About every 32 days')).toBeInTheDocument();
+  });
+});
+

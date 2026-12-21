@@ -26,6 +26,9 @@ import { LogContactButton } from '@/components/contacts/log-contact-button';
 import { LogContactPanel } from '@/components/contacts/log-contact-panel';
 import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
 import { platformLabel } from '@/utils/interaction-labels';
+import { DueChip } from '@/components/contacts/due-chip';
+import { getCadence } from '@/utils/cadence';
+import { getFrequencyDescription } from '@/utils/relationship-math';
 import { 
   Users, 
   Plus, 
@@ -176,6 +179,8 @@ export function Contacts() {
     }
   };
   
+  const now = new Date();
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -294,6 +299,7 @@ export function Contacts() {
                         )}>
                           {policyStyle.label}
                         </span>
+                        <DueChip cadence={getCadence(contact, now)} />
                       </div>
                     </div>
                     
@@ -415,6 +421,14 @@ export function Contacts() {
                       style={{ width: `${selectedContact.healthScore}%` }}
                     />
                   </div>
+                </div>
+                
+                {/* Cadence */}
+                <div className="flex items-center justify-between mb-6">
+                  <DueChip cadence={getCadence(selectedContact, now)} />
+                  <span className="text-xs text-moon-dust">
+                    {getFrequencyDescription(selectedContact.intimacyLevel)}
+                  </span>
                 </div>
                 
                 {/* Contact Info */}
