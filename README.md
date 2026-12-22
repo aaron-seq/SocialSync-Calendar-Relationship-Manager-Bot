@@ -47,7 +47,7 @@ The demo keeps its data in memory on your computer, so stopping it (Ctrl+C) rese
 
 - **Shows who to contact.** Closer people come up more often. The Orbit view and **Reach out today** show who is overdue.
 - **Remembers dates.** Birthdays, anniversaries and one-off events, with the age someone turns when you know the birth year.
-- **Drafts messages.** From [Groq](https://groq.com/) if you add a key, or from built-in templates if you don't. Drafts wait for your review unless you set a contact or event to approve them automatically.
+- **Drafts messages.** From [Groq](https://groq.com/) if you add a key, or from built-in templates if you don't. Template drafts always wait for your review. For Groq drafts, each contact and event has a review setting. The contact form suggests automatic approval for people you mark as less close, and you can change that.
 - **Never sends anything.** You copy the message, send it yourself, and mark it as sent. That logs the contact for you.
 - **Keeps your data yours.** It lives in your own Supabase project. Export it as one JSON file, or delete all of it, from Settings.
 
@@ -123,6 +123,12 @@ Taken from each project's README on 23 December 2026. All four are open source a
 <summary><b>The app says "Could not sign in"</b></summary>
 
 If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwise check that the project URL is right and that the project isn't paused in the Supabase dashboard.
+</details>
+
+<details>
+<summary><b>The app says "permission denied for table contacts"</b></summary>
+
+Your project was set up with an older `schema.sql` that relied on access Supabase no longer gives by default. Open the [SQL editor](https://supabase.com/dashboard/project/_/sql/new) and run the last statement of [`database/schema.sql`](database/schema.sql), the `grant` under "11. TABLE ACCESS".
 </details>
 
 <details>

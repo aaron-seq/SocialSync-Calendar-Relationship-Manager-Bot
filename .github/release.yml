@@ -1,4 +1,5 @@
 # Sections for the "Generate release notes" button when drafting a release.
+# They follow the labels on pull requests, so label those before you use it.
 changelog:
   categories:
     - title: Security

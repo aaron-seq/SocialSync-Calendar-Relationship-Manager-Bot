@@ -86,7 +86,13 @@ test(bloc): add unit tests for automation policy
 
    If tests time out on a slow or busy computer, give them fewer workers: `npm test -- --maxWorkers=2`.
 
-   If you add a query to `src/services` that `npm run demo` can't answer, extend [`frontend/demo/supabase.ts`](frontend/demo/supabase.ts). For schema changes, also run `bash database/tests/rls-smoke.sh` from the repository root. It needs Postgres 15 or later installed and a user that isn't root.
+   If you add a query to `src/services` that `npm run demo` can't answer, extend [`frontend/demo/supabase.ts`](frontend/demo/supabase.ts). For schema changes, also run the database test. CI runs it for you, so this is optional. On Linux or macOS, from the repository root, as a user that isn't root:
+
+   ```sh
+   PATH="$(pg_config --bindir):$PATH" bash database/tests/rls-smoke.sh
+   ```
+
+   It needs the Postgres 15 or later server. If `pg_config` is missing, put the folder that holds `initdb` on your `PATH` instead (on Debian and Ubuntu, `/usr/lib/postgresql/<version>/bin`).
 
 3. Review your own diff. In the description, say what changed, why, and how you verified it.
 
