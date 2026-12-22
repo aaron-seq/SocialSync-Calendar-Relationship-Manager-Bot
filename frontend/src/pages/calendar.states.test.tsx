@@ -115,6 +115,14 @@ describe('Calendar filter', () => {
   });
 });
 
+it('labels the counts Upcoming, because they are not limited to this month', () => {
+  renderCalendar([event({ eventDate: '2027-09-01' })]);
+
+  expect(screen.queryByRole('heading', { name: 'This Month' })).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Upcoming' })).toBeInTheDocument();
+  expect(screen.getByText('Total Events').nextElementSibling).toHaveTextContent('1');
+});
+
 describe('Calendar when events fail to load', () => {
   it('shows the error with Retry instead of the empty state', async () => {
     renderCalendar([], 'Network error');

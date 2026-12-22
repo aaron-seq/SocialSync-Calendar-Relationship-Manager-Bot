@@ -177,7 +177,7 @@ export function Calendar() {
         <div className="space-y-4">
           {/* Quick Stats */}
           <GlassCard className="p-5">
-            <h3 className="font-medium text-starlight mb-4">This Month</h3>
+            <h3 className="font-medium text-starlight mb-4">Upcoming</h3>
             <div className="space-y-3">
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">Total Events</span>
