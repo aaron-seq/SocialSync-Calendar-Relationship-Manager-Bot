@@ -180,6 +180,7 @@ describe('Calendar when events fail to load', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Could not load events: Network error');
     expect(screen.queryByText('No events yet')).not.toBeInTheDocument();
+    expect(screen.getByText('Total Events').nextElementSibling).toHaveTextContent('–');
     // Only the page header's button; no call to action in place of the list.
     expect(screen.getAllByRole('button', { name: 'Add Event' })).toHaveLength(1);
 

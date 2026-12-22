@@ -51,6 +51,9 @@ export function Calendar() {
     (!filters.highOnly || e.significanceLevel === 'HIGH')
   );
 
+  // Nothing is known about events, which is not the same as having none.
+  const eventsFailed = Boolean(eventsError) && events.length === 0;
+
   // Calculate stats
   const upcomingEvents = visibleEvents.filter(e => calculateDaysUntil(e.eventDate) >= 0);
   const eventTypeCounts = countByEventType(upcomingEvents);
@@ -183,18 +186,18 @@ export function Calendar() {
             <div className="space-y-3">
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">Total Events</span>
-                <span className="text-sm font-medium text-starlight">{upcomingEvents.length}</span>
+                <span className="text-sm font-medium text-starlight">{eventsFailed ? '–' : upcomingEvents.length}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">Birthdays</span>
                 <span className="text-sm font-medium text-solar-amber">
-                  {birthdayCount}
+                  {eventsFailed ? '–' : birthdayCount}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">High Significance</span>
                 <span className="text-sm font-medium text-toxic-rose">
-                  {highSignificanceCount}
+                  {eventsFailed ? '–' : highSignificanceCount}
                 </span>
               </div>
             </div>
