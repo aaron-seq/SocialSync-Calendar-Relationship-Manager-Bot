@@ -4,13 +4,15 @@ SocialSync helps individuals keep track of contacts, relationship health, and re
 
 ## What works
 
-- Create, edit, search, and delete contacts stored in Supabase.
-- Record events and view recurring occasions on their local calendar dates. A monthly event on the 31st uses the last day of a shorter month and returns to the 31st when possible.
+- Create, edit, search, tag, and delete contacts stored in Supabase. Deleting asks first and names what goes with the contact.
+- Log a catch-up in one tap, with undo, and see who is overdue under **Reach out today**.
+- Record events and view recurring occasions on their local calendar dates. A monthly event on the 31st uses the last day of a shorter month and returns to the 31st when possible. The timeline counts the days and shows the age someone turns when the birth year is known.
 - Generate check-in drafts from Contacts or the Dashboard using Groq, with built-in templates when Groq is unavailable.
-- Review, edit, approve, and cancel drafts in the War Room. Templates require review; editing an approved draft requires a fresh approval.
+- Review, edit, approve, and cancel drafts in the War Room. Templates require review; editing an approved draft requires a fresh approval. After you send an approved message yourself, **Mark as sent** records it and logs the catch-up once.
 - View relationship health estimates and enable reminders on supported browsers while the app is open. Use Settings or the notification bell to grant permission.
+- Export everything as one JSON file, or delete all your data, from Settings.
 
-**Current limits:** approval records queue state; this repository has no delivery worker or messaging-provider integration. Event-driven generation is available through the SDK, but no cron job invokes it. Anonymous sessions are tied to one browser; cross-device account sign-in is not implemented. The service worker caches some assets, but database access still requires connectivity.
+**Current limits:** approval records queue state; this repository has no delivery worker or messaging-provider integration. Event-driven generation is available through the SDK, but no cron job invokes it. Anonymous sessions are tied to one browser; cross-device account sign-in is not implemented. If the saved sign-in is lost, so is the way back to that account's data, so export it now and then ([issue #33](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/33)). Offline, the app opens but cannot load data.
 
 ## Local setup
 
@@ -31,7 +33,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite (default `http://localhost:3000`). Without Supabase credentials the app displays **Connect your database**. A configured app signs in anonymously before loading contacts. These live service steps were not verified in the latest local run; see [validation evidence](docs/engineering-evidence.md).
+Open the URL printed by Vite (default `http://localhost:3000`). Without Supabase credentials the app displays **Connect your database**. A configured app signs in anonymously before loading contacts. These live service steps have not been verified against a real project; see [what was never verified](docs/engineering-evidence.md#never-verified).
 
 ## Try the review workflow
 
@@ -52,13 +54,14 @@ npm run build
 
 To check the schema's row-level security on a throwaway local Postgres 15+ cluster, run `bash database/tests/rls-smoke.sh` from the repository root as a non-root user.
 
-Tests use jsdom and mocked external services. Verify live Supabase row-level security, Realtime, and provider behavior separately. CI publishes the coverage report as a GitHub Actions artifact. [Live validation](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7) · [Dependency checks](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/6)
+Tests use jsdom and mocked external services. Verify live Supabase row-level security, Realtime, and provider behavior separately. CI publishes the coverage report as a GitHub Actions artifact. [Live validation](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7)
 
 ## Reference
 
 - [Architecture](frontend/docs/architecture.md) · [SDK API](frontend/docs/api-reference.md)
-- [Engineering decisions and validation](docs/engineering-evidence.md)
-- [Product brief and roadmap](docs/product/PRODUCT.md) · [Claims and research](docs/product/GAP-AUDIT.md) · [Trust boundaries](docs/security/THREAT-MODEL.md) · [Delivery checkpoint](docs/product/PROJECT-STATUS.md)
+- [Roadmap](ROADMAP.md) · [Delivery checkpoint](docs/product/PROJECT-STATUS.md)
+- [Engineering decisions and validation limits](docs/engineering-evidence.md) · [Trust boundaries](docs/security/THREAT-MODEL.md)
+- [Product brief](docs/product/PRODUCT.md) · [Landscape research](docs/product/GAP-AUDIT.md)
 - [Contributing](CONTRIBUTING.md) · [Open issues](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues)
 
 MIT licensed; see [LICENSE](LICENSE).
