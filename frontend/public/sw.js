@@ -1,5 +1,5 @@
 // Bumping the name makes the activate handler delete older caches.
-const CACHE_NAME = 'socialsync-v2';
+const CACHE_NAME = 'socialsync-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -14,26 +14,40 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Only app files are cached: any other same-origin response (an API, an auth
+// callback) may hold personal data. Every navigation is an app-shell route.
+function isCacheable(request, response) {
+  return response.ok
+    && response.type === 'basic'
+    && !response.redirected
+    && !/no-store/i.test(response.headers.get('Cache-Control'))
+    && (request.mode === 'navigate'
+      || /^\/(assets\/.+|manifest\.json|icon-\d+\.png)$/.test(new URL(request.url).pathname));
+}
+
 self.addEventListener('fetch', (event) => {
-  // Network first, falling back to cache. Only this app's own files are cached:
-  // cross-origin requests (Supabase, Groq) hold personal data and are left to
-  // the browser untouched.
+  // Network first, falling back to cache. Cross-origin requests (Supabase, Groq)
+  // hold personal data and are left to the browser untouched.
   if (event.request.method !== 'GET') return;
   if (new URL(event.request.url).origin !== self.location.origin) return;
 
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        if (response.ok && response.type === 'basic') {
+        if (isCacheable(event.request, response)) {
           const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
-          });
+          event.waitUntil(
+            caches.open(CACHE_NAME)
+              .then((cache) => cache.put(event.request, responseClone))
+              .catch(() => {}) // Best effort: the page already has its response.
+          );
         }
         return response;
       })
-      .catch(() => {
-        return caches.match(event.request);
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        // Deep links such as /contacts are rendered by the shell cached at '/'.
+        return cached || (event.request.mode === 'navigate' ? caches.match('/') : undefined);
       })
   );
 });

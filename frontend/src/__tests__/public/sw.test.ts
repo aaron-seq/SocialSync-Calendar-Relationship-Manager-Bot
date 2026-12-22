@@ -10,13 +10,16 @@ type Listener = (event: WorkerEvent) => void;
 // Imported, not evaluated from a string, so v8 can attribute coverage to the file.
 const workerPath = '../../../public/sw.js';
 
+const cachedCopies: Record<string, string> = { '/': 'cached-shell', '/assets/app.js': 'cached-asset' };
+
 async function loadWorker() {
   const listeners: Record<string, Listener> = {};
   const cache = { put: vi.fn(), addAll: vi.fn().mockResolvedValue(undefined) };
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
-    match: vi.fn().mockResolvedValue('cached-response'),
-    keys: vi.fn().mockResolvedValue(['socialsync-v1', 'socialsync-v2']),
+    match: vi.fn(async (key: Request | string) =>
+      cachedCopies[typeof key === 'string' ? key : new URL(key.url).pathname]),
+    keys: vi.fn().mockResolvedValue(['socialsync-v1', 'socialsync-v2', 'socialsync-v3']),
     delete: vi.fn().mockResolvedValue(true),
   };
   const self = {
@@ -33,20 +36,27 @@ async function loadWorker() {
   return { listeners, caches, cache, self };
 }
 
-function fakeResponse(ok: boolean, type = 'basic') {
-  const response = { ok, type, clone: () => response };
+function fakeResponse(ok: boolean, type = 'basic', { redirected = false, headers = {} } = {}) {
+  const response = { ok, type, redirected, headers: new Headers(headers), clone: () => response };
   return response;
 }
 
-async function runFetch(url: string, response: unknown, method = 'GET') {
+async function runFetch(
+  url: string,
+  response: unknown,
+  { method = 'GET', mode = 'cors', putError }: { method?: string; mode?: string; putError?: Error } = {},
+) {
   const worker = await loadWorker();
+  if (putError) worker.cache.put.mockRejectedValue(putError);
   vi.stubGlobal('fetch', vi.fn().mockImplementation(() =>
     response instanceof Error ? Promise.reject(response) : Promise.resolve(response)));
   const respondWith = vi.fn();
-  worker.listeners.fetch({ request: new Request(url, { method }), respondWith });
+  const waitUntil = vi.fn();
+  // new Request() rejects mode 'navigate'; only the browser can create one.
+  worker.listeners.fetch({ request: { url, method, mode } as Request, respondWith, waitUntil });
   const result = respondWith.mock.calls.length ? await respondWith.mock.calls[0][0] : undefined;
   await new Promise((r) => setTimeout(r, 0));
-  return { ...worker, respondWith, result };
+  return { ...worker, respondWith, waitUntil, result };
 }
 
 describe('service worker caching', () => {
@@ -61,29 +71,71 @@ describe('service worker caching', () => {
   });
 
   it('leaves non-GET requests alone', async () => {
-    const { respondWith } = await runFetch('https://app.example/api', fakeResponse(true), 'POST');
+    const { respondWith } = await runFetch('https://app.example/api', fakeResponse(true), { method: 'POST' });
     expect(respondWith).not.toHaveBeenCalled();
   });
 
-  it('caches successful same-origin responses', async () => {
-    const { cache } = await runFetch('https://app.example/assets/app.js', fakeResponse(true));
+  it.each(['/assets/app.js', '/manifest.json', '/icon-192.png'])('caches the app file %s', async (path) => {
+    const { cache } = await runFetch(`https://app.example${path}`, fakeResponse(true));
     expect(cache.put).toHaveBeenCalledTimes(1);
   });
 
+  it('caches navigations', async () => {
+    const { cache } = await runFetch('https://app.example/contacts', fakeResponse(true), { mode: 'navigate' });
+    expect(cache.put).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['/api/example', '/auth/callback', '/api/assets/x.js', '/icon-192.png/private'])(
+    'does not cache %s, which is not an app file', async (path) => {
+      const { cache, result } = await runFetch(`https://app.example${path}`, fakeResponse(true));
+      expect(result).toMatchObject({ ok: true });
+      expect(cache.put).not.toHaveBeenCalled();
+    });
+
+  it.each(['cors', 'navigate'])('respects no-store on an allowed file (mode %s)', async (mode) => {
+    const response = fakeResponse(true, 'basic', { headers: { 'Cache-Control': 'private, No-Store' } });
+    const { cache } = await runFetch('https://app.example/assets/app.js', response, { mode });
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
   it('does not cache error responses', async () => {
-    const { cache } = await runFetch('https://app.example/missing.js', fakeResponse(false));
+    const { cache } = await runFetch('https://app.example/assets/missing.js', fakeResponse(false));
     expect(cache.put).not.toHaveBeenCalled();
   });
 
   it.each(['cors', 'opaque'])('does not cache %s responses from a redirect', async (type) => {
-    const { cache } = await runFetch('https://app.example/redirects-away', fakeResponse(true, type));
+    const { cache } = await runFetch('https://app.example/assets/app.js', fakeResponse(true, type));
     expect(cache.put).not.toHaveBeenCalled();
   });
 
+  it('does not cache a same-origin redirected response', async () => {
+    const response = fakeResponse(true, 'basic', { redirected: true });
+    const { cache } = await runFetch('https://app.example/assets/app.js', response);
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
+  it('keeps the worker alive for the cache write and survives a failed one', async () => {
+    const response = fakeResponse(true);
+    const { waitUntil, result } = await runFetch(
+      'https://app.example/assets/app.js', response, { putError: new Error('quota exceeded') });
+    expect(result).toBe(response);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await expect(waitUntil.mock.calls[0][0]).resolves.toBeUndefined();
+  });
+
   it('serves the cached copy when the network fails', async () => {
-    const { result, caches } = await runFetch('https://app.example/', new Error('offline'));
-    expect(caches.match).toHaveBeenCalled();
-    expect(result).toBe('cached-response');
+    const { result } = await runFetch('https://app.example/assets/app.js', new Error('offline'));
+    expect(result).toBe('cached-asset');
+  });
+
+  it.each(['/', '/contacts'])('serves the cached shell for an offline navigation to %s', async (path) => {
+    const { result } = await runFetch(`https://app.example${path}`, new Error('offline'), { mode: 'navigate' });
+    expect(result).toBe('cached-shell');
+  });
+
+  it('does not answer a missing asset with the HTML shell', async () => {
+    const { result } = await runFetch('https://app.example/assets/gone.js', new Error('offline'));
+    expect(result).toBeUndefined();
   });
 
   it('precaches the app shell on install and activates at once', async () => {
@@ -95,13 +147,14 @@ describe('service worker caching', () => {
     expect(self.skipWaiting).toHaveBeenCalled();
   });
 
-  it('deletes the old v1 cache on activate and takes control of open tabs', async () => {
+  it('deletes older caches on activate and takes control of open tabs', async () => {
     const { listeners, caches, self } = await loadWorker();
     let pending: Promise<unknown> = Promise.resolve();
     listeners.activate({ waitUntil: (p) => { pending = p; } });
     await pending;
     expect(caches.delete).toHaveBeenCalledWith('socialsync-v1');
-    expect(caches.delete).not.toHaveBeenCalledWith('socialsync-v2');
+    expect(caches.delete).toHaveBeenCalledWith('socialsync-v2');
+    expect(caches.delete).not.toHaveBeenCalledWith('socialsync-v3');
     expect(self.clients.claim).toHaveBeenCalled();
   });
 });
