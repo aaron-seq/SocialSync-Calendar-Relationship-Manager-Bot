@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useRealtime } from '@/hooks/useRealtime';
 import { Calendar } from './calendar';
 
 vi.mock('@/services/supabase.service', async () => {
@@ -36,12 +37,14 @@ function json(data: unknown, status = 200) {
 let requests: Array<{ method: string; url: URL }>;
 let deleteResponse: () => Response;
 let insertResponse: () => Response | Promise<Response>;
+let eventRows: unknown[];
 
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 6, 25, 12));
   requests = [];
   deleteResponse = () => json([{ id: yearly.id }]);
   insertResponse = () => json({ ...yearly, id: 'new-uuid' }, 201);
+  eventRows = [yearly];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
@@ -50,13 +53,14 @@ beforeEach(() => {
     if (url.pathname === '/rest/v1/events') {
       if (method === 'DELETE') return deleteResponse();
       if (method === 'POST') return insertResponse();
-      return json([yearly]);
+      return json(eventRows);
     }
     throw new Error('Unexpected request to ' + url.pathname);
   }));
 });
 
 afterEach(() => {
+  vi.mocked(useRealtime).mockClear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -100,6 +104,26 @@ describe('Calendar delete', () => {
     expect(screen.queryByText('Event deleted')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Event Details' })).toBeInTheDocument();
   });
+
+  it('closes the details when a not-found delete refetches and the event is gone', async () => {
+    deleteResponse = () => {
+      eventRows = [];
+      return json([]);
+    };
+    await openDeleteConfirm();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all occurrences' }));
+
+    expect(await screen.findByText(/not found or already deleted/i)).toBeInTheDocument();
+    expect(await screen.findByText('No events yet')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Event Details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+  });
+
+  it('says drafts written for the event are kept', async () => {
+    await openDeleteConfirm();
+
+    expect(screen.getByText(/drafts already written for it stay in the war room/i)).toBeInTheDocument();
+  });
 });
 
 describe('Calendar add', () => {
@@ -137,6 +161,28 @@ describe('Calendar add', () => {
     expect(screen.queryByText('Event added successfully')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(within(dialog).getByLabelText(/^Event Date/)).toHaveValue('2026-09-01');
+    expect(within(dialog).getByLabelText('Notes')).toHaveValue('Bring cake');
+    expect(within(dialog).getByRole('button', { name: 'Add Event' })).toBeEnabled();
+  });
+
+  it('keeps the open form and its input through a realtime refetch while the save is pending', async () => {
+    let resolveInsert: (response: Response) => void = () => {};
+    insertResponse = () => new Promise(resolve => { resolveInsert = resolve; });
+    const dialog = await submitNewEvent();
+    await waitFor(() => expect(requests.some(r => r.method === 'POST')).toBe(true));
+
+    const eventsRealtime = vi.mocked(useRealtime).mock.calls.filter(([options]) => options.table === 'events').pop();
+    const getsBefore = requests.filter(r => r.method === 'GET' && r.url.pathname === '/rest/v1/events').length;
+    await act(async () => { eventsRealtime?.[0].onUpdate?.({}); });
+    await waitFor(() => expect(
+      requests.filter(r => r.method === 'GET' && r.url.pathname === '/rest/v1/events').length,
+    ).toBe(getsBefore + 1));
+    expect(screen.queryByText('Loading calendar...')).not.toBeInTheDocument();
+
+    resolveInsert(json({ message: 'insert failed' }, 500));
+
+    expect(await screen.findByText('insert failed')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBe(dialog);
     expect(within(dialog).getByLabelText('Notes')).toHaveValue('Bring cake');
     expect(within(dialog).getByRole('button', { name: 'Add Event' })).toBeEnabled();
   });
