@@ -161,6 +161,31 @@ describe('generateDraftContent', () => {
     expect(result.modelUsed).toBe('llama-3.3-70b-versatile');
   });
 
+  it.each([
+    ['truncated JSON', '{"message": "Happy Birthday Pri! Hope tod'],
+    ['malformed JSON', '{"message": "Happy Birthday" "rationale": }'],
+    ['JSON without a message', '{"rationale": "Warm tone."}'],
+    ['an empty message', '{"message": "", "rationale": "Warm tone."}'],
+    ['a blank message', '{"message": "   ", "rationale": "Warm tone."}'],
+    ['a message under another key', '{"text": "Hi Sam"}'],
+    ['an empty object', '{}'],
+    ['an error object', '{"error": "Cannot help with that"}'],
+    ['a message that is not text', '{"message": {"text": "Happy Birthday"}}'],
+    ['a JSON list', '["Happy Birthday Pri!"]'],
+    ['plain text', 'Sure! Here is a message you could use.'],
+  ])('should use the fallback template when the model returns %s', async (_case, content) => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ model: 'llama-3.3-70b-versatile', choices: [{ message: { content } }] }),
+    });
+
+    const result = await generateDraftContent(mockContact, mockEvent, { apiKey: 'gsk_test' });
+
+    expect(result.modelUsed).toBe('fallback-template');
+    expect(result.content).toContain('Happy Birthday, Pri!');
+    expect(result.success).toBe(true);
+  });
+
   it('should fall back when Groq returns a non-OK status', async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,

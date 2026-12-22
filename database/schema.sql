@@ -222,7 +222,8 @@ create table message_queue (
   -- PENDING_GENERATION: Waiting for AI to generate draft
   -- WAITING_FOR_REVIEW: Needs human approval
   -- APPROVED_WAITING: Approved, waiting for scheduled time
-  -- SENT: Successfully sent
+  -- SENT: The user confirmed they sent it themselves. The app has no sender,
+  --   so it never sets this on its own (docs/adr/0002-sent-means-the-user-sent-it.md)
   -- FAILED: Send attempt failed
   -- CANCELLED: User cancelled
   status text check (status in (
@@ -261,6 +262,17 @@ create table message_queue (
 create index idx_message_queue_status on message_queue(status);
 create index idx_message_queue_scheduled on message_queue(scheduled_send_time);
 create index idx_message_queue_contact on message_queue(contact_id);
+
+-- Links a MESSAGE_SENT log to the draft it came from (see mark_draft_sent).
+-- Added here because interaction_logs is created before message_queue.
+alter table interaction_logs
+  add column message_queue_id uuid references message_queue on delete set null,
+  -- The contact's last_interaction_date before the mark, for undo
+  add column previous_last_interaction_date timestamptz;
+
+-- A draft logs at most one interaction
+create unique index idx_interaction_logs_message_queue
+  on interaction_logs(message_queue_id) where message_queue_id is not null;
 
 -- ============================================================
 -- 5. USER ASSETS TABLE
@@ -352,7 +364,7 @@ begin
   new.updated_at = now();
   return new;
 end;
-$$ language plpgsql;
+$$ language plpgsql set search_path = '';
 
 -- Apply to all tables with updated_at
 create trigger update_contacts_updated_at
@@ -374,6 +386,86 @@ create trigger update_user_assets_updated_at
 create trigger update_user_preferences_updated_at
   before update on user_preferences
   for each row execute function update_updated_at_column();
+
+-- "Mark as sent": the user confirms they sent an approved draft themselves.
+-- One transaction: draft to SENT, one linked log, last-contact date forward.
+-- Both functions run with the caller's rights, so the policies below apply.
+create or replace function mark_draft_sent(draft_id uuid)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  draft public.message_queue;
+  previous timestamptz;
+begin
+  -- The status filter and the row lock let only one of two concurrent calls through.
+  update public.message_queue
+    set status = 'SENT', actual_sent_time = now()
+    where id = draft_id and status = 'APPROVED_WAITING'
+    returning * into draft;
+  if not found then
+    raise exception 'Draft is unavailable or not approved. Refresh the queue.';
+  end if;
+
+  select last_interaction_date into strict previous
+    from public.contacts where id = draft.contact_id for update;
+
+  insert into public.interaction_logs
+    (contact_id, interaction_type, platform, interaction_date, message_queue_id, previous_last_interaction_date)
+    values (draft.contact_id, 'MESSAGE_SENT', draft.platform_used, now(), draft.id, previous);
+
+  update public.contacts
+    set last_interaction_date = greatest(last_interaction_date, now())
+    where id = draft.contact_id;
+end;
+$$;
+
+create or replace function undo_mark_draft_sent(draft_id uuid)
+returns void
+language plpgsql security invoker set search_path = ''
+as $$
+declare
+  entry public.interaction_logs;
+begin
+  update public.message_queue
+    set status = 'APPROVED_WAITING', actual_sent_time = null
+    where id = draft_id and status = 'SENT';
+  if not found then
+    raise exception 'Draft is unavailable or not marked as sent. Refresh the queue.';
+  end if;
+
+  delete from public.interaction_logs
+    where message_queue_id = draft_id
+    returning * into entry;
+  if not found then
+    raise exception 'The contact log for this draft was already deleted, so there is nothing to undo.';
+  end if;
+
+  -- Only take back what the mark did: if the date is no longer the one it set
+  -- (another touchpoint or a manual change), leave it. Never moves it forward.
+  update public.contacts
+    set last_interaction_date = (
+      select max(earlier) from (
+        select entry.previous_last_interaction_date
+        union all
+        select interaction_date from public.interaction_logs
+          where contact_id = entry.contact_id and interaction_type <> 'NOTE'
+      ) as dates(earlier)
+      where earlier <= entry.interaction_date
+    )
+    where id = entry.contact_id and last_interaction_date = entry.interaction_date;
+
+  -- A later mark may have saved the date this one set; hand it the older date.
+  update public.interaction_logs
+    set previous_last_interaction_date = entry.previous_last_interaction_date
+    where contact_id = entry.contact_id
+      and previous_last_interaction_date = entry.interaction_date;
+end;
+$$;
+
+-- Supabase grants execute on new functions to anon directly, Postgres to public.
+revoke execute on function mark_draft_sent(uuid), undo_mark_draft_sent(uuid) from public, anon;
+grant execute on function mark_draft_sent(uuid), undo_mark_draft_sent(uuid) to authenticated;
 
 -- ============================================================
 -- 8. ROW LEVEL SECURITY (RLS)
@@ -438,22 +530,42 @@ create policy "Users can delete events for own contacts"
     )
   );
 
--- Interaction Logs: Same pattern
+-- Interaction Logs: Same pattern, and a linked draft must belong to the same contact
 create policy "Users can manage own interaction logs"
   on interaction_logs for all
   using (
     contact_id in (
       select id from contacts where user_id = auth.uid()
     )
+  )
+  with check (
+    contact_id in (
+      select id from contacts where user_id = auth.uid()
+    )
+    and (message_queue_id is null or exists (
+      select 1 from message_queue mq
+      where mq.id = interaction_logs.message_queue_id
+        and mq.contact_id = interaction_logs.contact_id
+    ))
   );
 
--- Message Queue: Same pattern
+-- Message Queue: Same pattern, and a linked event must belong to the same contact
 create policy "Users can manage own message queue"
   on message_queue for all
   using (
     contact_id in (
       select id from contacts where user_id = auth.uid()
     )
+  )
+  with check (
+    contact_id in (
+      select id from contacts where user_id = auth.uid()
+    )
+    and (event_id is null or exists (
+      select 1 from events e
+      where e.id = message_queue.event_id
+        and e.contact_id = message_queue.contact_id
+    ))
   );
 
 -- User Assets: Direct user ownership
@@ -504,6 +616,7 @@ where mq.status = 'WAITING_FOR_REVIEW'
 order by mq.scheduled_send_time asc;
 
 -- Contact health dashboard
+-- Joining events and drafts multiplies the rows, so count each one once.
 create view contact_health_dashboard
   with (security_invoker = true) as
 select 
@@ -517,8 +630,8 @@ select
   c.ghosting_risk_score,
   c.last_interaction_date,
   extract(day from now() - c.last_interaction_date) as days_since_last_interaction,
-  count(e.id) as upcoming_events_count,
-  count(mq.id) filter (where mq.status = 'WAITING_FOR_REVIEW') as pending_messages
+  count(distinct e.id) as upcoming_events_count,
+  count(distinct mq.id) filter (where mq.status = 'WAITING_FOR_REVIEW') as pending_messages
 from contacts c
 left join events e on c.id = e.contact_id and e.event_date >= current_date
 left join message_queue mq on c.id = mq.contact_id
@@ -530,7 +643,8 @@ group by c.id;
 -- The blocs subscribe via useRealtime, but Supabase only streams changes for
 -- tables in the supabase_realtime publication. Without this, subscriptions
 -- connect and never receive an event, so open tabs and other devices go stale.
--- RLS still applies: subscribers only receive rows their policies allow.
+-- For INSERT and UPDATE, subscribers only receive rows their policies allow.
+-- Supabase documents that RLS is not applied to DELETE events.
 
 do $$
 declare
@@ -547,8 +661,9 @@ begin
   end loop;
 end $$;
 
--- DELETE payloads carry only the primary key unless the replica identity is
--- full, which leaves onDelete handlers unable to identify the removed row.
+-- Replica identity full adds the old row to UPDATE and DELETE changes. Supabase
+-- documents that, with RLS enabled, the old record still carries only the
+-- primary key, so onDelete handlers must not rely on other columns.
 alter table contacts replica identity full;
 alter table events replica identity full;
 alter table message_queue replica identity full;

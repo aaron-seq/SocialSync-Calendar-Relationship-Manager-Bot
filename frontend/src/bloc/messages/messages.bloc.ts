@@ -82,8 +82,9 @@ export function useMessages() {
     fetchDrafts();
   }, [fetchDrafts]);
 
-  const approveDraft = useCallback(async (id: string) => {
-    const result = await MessagesSDK.approveDraft(id);
+  /** Takes the draft as shown, so text changed elsewhere since is not approved. */
+  const approveDraft = useCallback(async ({ id, updatedAt }: Pick<DraftWithContext, 'id' | 'updatedAt'>) => {
+    const result = await MessagesSDK.approveDraft(id, updatedAt);
     if (result.success) {
       // Optimistic update
       setState(prev => ({
@@ -109,15 +110,16 @@ export function useMessages() {
         drafts: prev.drafts.map(d => 
           d.id === id ? {
             ...d, generatedContent: trimmedContent, editedContent: trimmedContent,
-            userEdited: true, status: 'WAITING_FOR_REVIEW',
+            userEdited: true, status: 'WAITING_FOR_REVIEW', updatedAt: result.data.updatedAt,
           } : d
         )
       }));
       return true;
     } else {
+      fetchDrafts();
       throw result.error;
     }
-  }, []);
+  }, [fetchDrafts]);
 
   const rejectDraft = useCallback(async (id: string) => {
     const result = await MessagesSDK.rejectDraft(id);
@@ -128,9 +130,33 @@ export function useMessages() {
       }));
       return true;
     } else {
+      fetchDrafts();
       throw result.error;
     }
-  }, []);
+  }, [fetchDrafts]);
+
+  // The contact changes too; contact lists refetch through their own realtime channel.
+  const markSent = useCallback(async (id: string) => {
+    const result = await MessagesSDK.markSent(id);
+    if (result.success) {
+      setState(prev => ({
+        ...prev,
+        drafts: prev.drafts.filter(d => d.id !== id)
+      }));
+      return true;
+    } else {
+      fetchDrafts();
+      throw result.error;
+    }
+  }, [fetchDrafts]);
+
+  const undoMarkSent = useCallback(async (id: string) => {
+    const result = await MessagesSDK.undoMarkSent(id);
+    // Either way the queue is reloaded: on success the draft is back in it.
+    fetchDrafts();
+    if (!result.success) throw result.error;
+    return true;
+  }, [fetchDrafts]);
 
   const generateDraft = useCallback(async (contactId: string) => {
     setState(prev => ({ ...prev, isGenerating: true }));
@@ -164,6 +190,8 @@ export function useMessages() {
     approveDraft,
     updateDraft,
     rejectDraft,
+    markSent,
+    undoMarkSent,
     generateDraft
   };
 }

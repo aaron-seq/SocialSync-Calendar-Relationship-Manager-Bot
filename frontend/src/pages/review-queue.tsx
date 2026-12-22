@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useDrafts, filterByStatus, countByStatus } from '@/bloc/messages/messages.bloc';
+import type { DraftWithContext } from '@/types';
 import { 
   MessageSquare, 
   Clock, 
@@ -37,7 +38,7 @@ interface EditingDraft {
 }
 
 export function ReviewQueue() {
-  const { drafts, isLoading, error, refetch, approveDraft, rejectDraft, updateDraft } = useDrafts();
+  const { drafts, isLoading, error, refetch, approveDraft, rejectDraft, updateDraft, markSent, undoMarkSent } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
   const [filter, setFilter] = useState<FilterType>('all');
@@ -47,18 +48,23 @@ export function ReviewQueue() {
   const [isUpdating, setIsUpdating] = useState(false);
   const actionPending = useRef(false);
 
-  const runAction = async (action: () => Promise<unknown>, successMessage: string) => {
+  const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message :
+    typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) :
+    'Could not update draft. Please try again.';
+
+  const runAction = async (action: () => Promise<unknown>, successMessage: string, onUndo?: () => void) => {
     if (actionPending.current) return;
     actionPending.current = true;
     setIsUpdating(true);
     try {
       await action();
-      addToast({ type: 'success', message: successMessage });
+      addToast({
+        type: 'success',
+        message: successMessage,
+        ...(onUndo && { duration: 8000, action: { label: 'Undo', onClick: onUndo } }),
+      });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message :
-        typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) :
-        'Could not update draft. Please try again.';
-      addToast({ type: 'error', message });
+      addToast({ type: 'error', message: errorMessage(cause) });
     } finally {
       actionPending.current = false;
       setIsUpdating(false);
@@ -79,8 +85,8 @@ export function ReviewQueue() {
   const pendingCount = statusCounts['WAITING_FOR_REVIEW'] || 0;
   const approvedCount = statusCounts['APPROVED_WAITING'] || 0;
   
-  const handleApprove = async (id: string) => {
-    await runAction(() => approveDraft(id), 'Draft approved');
+  const handleApprove = async (draft: DraftWithContext) => {
+    await runAction(() => approveDraft(draft), 'Draft approved');
   };
   
   const handleEdit = (id: string) => {
@@ -113,6 +119,30 @@ export function ReviewQueue() {
   
   const handleReject = async (id: string) => {
     await runAction(() => rejectDraft(id), 'Draft cancelled');
+  };
+
+  const handleMarkSent = async (draft: DraftWithContext) => {
+    await runAction(
+      () => markSent(draft.id),
+      `Marked as sent by you. Contact with ${draft.contactName} logged.`,
+      () => { void handleUndoMarkSent(draft.id); },
+    );
+  };
+
+  // Not through runAction: it drops a click while another change is saving, and
+  // the toast is the only place to undo from.
+  const handleUndoMarkSent = async (id: string) => {
+    try {
+      await undoMarkSent(id);
+      addToast({ type: 'info', message: 'No longer marked as sent. Contact log removed.' });
+    } catch (cause) {
+      addToast({
+        type: 'error',
+        message: `Could not undo: ${errorMessage(cause)}`,
+        duration: 8000,
+        action: { label: 'Try again', onClick: () => { void handleUndoMarkSent(id); } },
+      });
+    }
   };
   
   if (isLoading && drafts.length === 0 && !editingDraft && !isUpdating) {
@@ -270,9 +300,10 @@ export function ReviewQueue() {
                 isSelected={selectedDraft === draft.id}
                 isBusy={isUpdating}
                 onClick={() => setSelectedDraft(draft.id)}
-                onApprove={() => handleApprove(draft.id)}
+                onApprove={() => handleApprove(draft)}
                 onEdit={() => handleEdit(draft.id)}
                 onReject={() => handleReject(draft.id)}
+                onMarkSent={() => handleMarkSent(draft)}
               />
             ))}
           </AnimatePresence>

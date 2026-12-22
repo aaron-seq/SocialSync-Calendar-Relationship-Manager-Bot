@@ -55,6 +55,19 @@ describe('DraftCard', () => {
     expect(onReject).toHaveBeenCalledOnce();
   });
 
+  it('offers Mark as sent on approved drafts only', () => {
+    const onMarkSent = vi.fn();
+    const { rerender } = render(<DraftCard {...defaultProps} onMarkSent={onMarkSent} />);
+    expect(screen.queryByRole('button', { name: 'Mark as sent' })).not.toBeInTheDocument();
+    rerender(<DraftCard {...defaultProps} status="PENDING_GENERATION" onMarkSent={onMarkSent} />);
+    expect(screen.queryByRole('button', { name: 'Mark as sent' })).not.toBeInTheDocument();
+    rerender(<DraftCard {...defaultProps} status="APPROVED_WAITING" onMarkSent={onMarkSent} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as sent' }));
+    expect(onMarkSent).toHaveBeenCalledOnce();
+    rerender(<DraftCard {...defaultProps} status="APPROVED_WAITING" isBusy onMarkSent={onMarkSent} />);
+    expect(screen.getByRole('button', { name: 'Mark as sent' })).toBeDisabled();
+  });
+
   it('disables actions while a change is pending', () => {
     const onApprove = vi.fn();
     render(<DraftCard {...defaultProps} isBusy onApprove={onApprove} />);

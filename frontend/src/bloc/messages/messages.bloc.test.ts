@@ -1,26 +1,72 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { useMessages } from './messages.bloc';
 import { MessagesSDK } from '@/services/messagesSDK';
 import type { DraftWithContext } from '@/types';
 
 vi.mock('@/services/messagesSDK', () => ({ MessagesSDK: {
-  getPendingDrafts: vi.fn(), updateDraft: vi.fn(),
+  getPendingDrafts: vi.fn(), approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(),
+  markSent: vi.fn(), undoMarkSent: vi.fn(),
 } }));
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 
+const draft: DraftWithContext = {
+  id: 'draft-1', contactId: 'contact-1', contactName: 'Alex', healthScore: 80,
+  generatedContent: 'Original', editedContent: 'First edit', userEdited: true,
+  status: 'APPROVED_WAITING', createdAt: '', updatedAt: '2026-12-01T09:30:00.123456+00:00',
+};
+
+beforeEach(() => vi.resetAllMocks());
+
 it('updates the displayed edited text and returns an approved draft to review', async () => {
-  const draft: DraftWithContext = {
-    id: 'draft-1', contactId: 'contact-1', contactName: 'Alex', healthScore: 80,
-    generatedContent: 'Original', editedContent: 'First edit', userEdited: true,
-    status: 'APPROVED_WAITING', createdAt: '', updatedAt: '',
-  };
   vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValue({ success: true, data: [draft], error: null });
-  vi.mocked(MessagesSDK.updateDraft).mockResolvedValue({ success: true, data: undefined, error: null });
+  const updatedAt = '2026-12-01T09:31:00.654321+00:00';
+  vi.mocked(MessagesSDK.updateDraft).mockResolvedValue({ success: true, data: { updatedAt }, error: null });
+  vi.mocked(MessagesSDK.approveDraft).mockResolvedValue({ success: true, data: undefined, error: null });
   const { result } = renderHook(() => useMessages());
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   await act(async () => { await result.current.updateDraft(draft.id, ' Second edit '); });
   expect(result.current.drafts[0]).toMatchObject({
     generatedContent: 'Second edit', editedContent: 'Second edit', status: 'WAITING_FOR_REVIEW',
   });
+  // The edited draft can be approved: the bloc holds the version its own edit made.
+  await act(async () => { await result.current.approveDraft(result.current.drafts[0]); });
+  expect(MessagesSDK.approveDraft).toHaveBeenCalledWith(draft.id, updatedAt);
+  expect(result.current.drafts[0].status).toBe('APPROVED_WAITING');
+});
+
+type Bloc = ReturnType<typeof useMessages>;
+it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>]>([
+  ['approveDraft', bloc => bloc.approveDraft(draft)],
+  ['updateDraft', bloc => bloc.updateDraft(draft.id, 'New text')],
+  ['rejectDraft', bloc => bloc.rejectDraft(draft.id)],
+  ['markSent', bloc => bloc.markSent(draft.id)],
+  ['undoMarkSent', bloc => bloc.undoMarkSent(draft.id)],
+])(
+  'reloads the queue when %s fails, so it shows the real state', async (action, run) => {
+    // The first load shows the draft; by the time the action runs it is gone.
+    vi.mocked(MessagesSDK.getPendingDrafts)
+      .mockResolvedValueOnce({ success: true, data: [draft], error: null })
+      .mockResolvedValue({ success: true, data: [], error: null });
+    vi.mocked(MessagesSDK[action]).mockResolvedValue({ success: false, data: null, error: new Error('No longer available') });
+    const { result } = renderHook(() => useMessages());
+    await waitFor(() => expect(result.current.drafts).toHaveLength(1));
+    await act(async () => {
+      await expect(run(result.current)).rejects.toThrow('No longer available');
+    });
+    await waitFor(() => expect(result.current.drafts).toHaveLength(0));
+  });
+
+it('takes a draft marked as sent out of the queue, and puts it back on undo', async () => {
+  vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValue({ success: true, data: [draft], error: null });
+  vi.mocked(MessagesSDK.markSent).mockResolvedValue({ success: true, data: undefined, error: null });
+  vi.mocked(MessagesSDK.undoMarkSent).mockResolvedValue({ success: true, data: undefined, error: null });
+  const { result } = renderHook(() => useMessages());
+  await waitFor(() => expect(result.current.drafts).toHaveLength(1));
+  await act(async () => { await result.current.markSent(draft.id); });
+  expect(MessagesSDK.markSent).toHaveBeenCalledWith(draft.id);
+  expect(result.current.drafts).toHaveLength(0);
+  await act(async () => { await result.current.undoMarkSent(draft.id); });
+  expect(MessagesSDK.undoMarkSent).toHaveBeenCalledWith(draft.id);
+  expect(result.current.drafts).toEqual([draft]);
 });
