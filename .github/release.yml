@@ -1,0 +1,15 @@
+# Sections for the "Generate release notes" button when drafting a release.
+changelog:
+  categories:
+    - title: Security
+      labels: [security]
+    - title: New
+      labels: [enhancement]
+    - title: Fixed
+      labels: [bug]
+    - title: Documentation
+      labels: [documentation]
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Other changes
+      labels: ['*']

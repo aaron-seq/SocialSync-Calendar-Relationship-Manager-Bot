@@ -2,9 +2,26 @@
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Setup and architecture
+## Your first change
 
-- Set up the app with the [README's local setup](README.md#local-setup), including the `frontend/.env` file.
+1. Pick a [good first issue](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and leave a comment so nobody does the same work twice.
+2. [Fork the repository](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/fork), then clone your fork and connect it to this one. Replace `YOUR-NAME` with your GitHub name:
+
+   ```sh
+   git clone https://github.com/YOUR-NAME/SocialSync-Calendar-Relationship-Manager-Bot.git socialsync
+   cd socialsync
+   git remote add upstream https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot.git
+   git switch -c fix/short-description
+   ```
+
+3. Start the app with sample data: `cd frontend`, `npm ci`, `npm run demo`. The page updates as you edit files in `frontend/src`.
+4. Make the change, add or update a test, and [run the checks](#before-opening-a-pull-request).
+5. Push to your fork and open a pull request against `feature/production-readiness`, the default branch. `main` is an old copy.
+
+The demo has no live updates between tabs, so the browser console shows Realtime warnings there. It uses templates for drafts. Work on sign-in, Realtime or Groq needs [your own Supabase project](README.md#use-it-with-your-own-data).
+
+## How the code is organised
+
 - [CLAUDE.md](CLAUDE.md) describes the layers, conventions and gotchas. [frontend/docs/architecture.md](frontend/docs/architecture.md) explains the design.
 
 ## Code rules
@@ -18,7 +35,7 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Branches
 
-- `feature/short-description` - New features
+- `feat/short-description` - New features
 - `fix/issue-description` - Bug fixes
 - `docs/what-changed` - Documentation updates
 - `refactor/what-changed` - Code refactoring
@@ -57,7 +74,7 @@ test(bloc): add unit tests for automation policy
 
 ## Before opening a pull request
 
-1. Update from the default branch: `git pull origin feature/production-readiness`.
+1. Update from the default branch: `git pull upstream feature/production-readiness`. If you cloned this repository and not a fork, use `origin` in place of `upstream`.
 2. Run the checks from `frontend/`. CI runs the same checks on pull requests.
 
    ```sh
@@ -67,8 +84,12 @@ test(bloc): add unit tests for automation policy
    npm run build
    ```
 
+   If tests time out on a slow or busy computer, give them fewer workers: `npm test -- --maxWorkers=2`.
+
+   If you add a query to `src/services` that `npm run demo` can't answer, extend [`frontend/demo/supabase.ts`](frontend/demo/supabase.ts). For schema changes, also run `bash database/tests/rls-smoke.sh` from the repository root. It needs Postgres 15 or later installed and a user that isn't root.
+
 3. Review your own diff. In the description, say what changed, why, and how you verified it.
 
 ## Questions
 
-Open an [issue](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues).
+Open an [issue](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/new/choose). Report security problems [privately](SECURITY.md).
