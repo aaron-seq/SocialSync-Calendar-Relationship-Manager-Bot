@@ -1,3 +1,4 @@
+import { addYears, subMonths } from 'date-fns';
 import { getSupabaseClient } from './supabase.service';
 import { telemetry } from '@/utils/telemetry';
 import { expandRecurringEvents } from '@/utils/date-logic';
@@ -46,8 +47,9 @@ export class EventsSDK {
         }));
 
         // Default range: Today - 1 month to Today + 1 year if not specified
-        const start = startDate || new Date(new Date().setMonth(new Date().getMonth() - 1));
-        const end = endDate || new Date(new Date().setFullYear(new Date().getFullYear() + 1));
+        const now = new Date();
+        const start = startDate || subMonths(now, 1);
+        const end = endDate || addYears(now, 1);
 
         const expandedEvents = expandRecurringEvents(rawEvents, start, end);
 

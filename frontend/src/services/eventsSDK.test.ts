@@ -18,7 +18,25 @@ function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('EventsSDK.getEvents default range', () => {
+  it('starts on the last day of a shorter previous month', async () => {
+    vi.setSystemTime(new Date(2027, 2, 31, 12));
+    const contacts = { full_name: 'Alice', health_score: 80, default_auto_policy: 'ALWAYS_REVIEW' };
+    const dates = ['2027-02-27', '2027-02-28', '2027-03-01', '2027-03-02', '2027-03-03', '2028-03-31', '2028-04-01'];
+    vi.stubGlobal('fetch', vi.fn(async () => json(
+      dates.map(date => ({ id: date, event_date: date, recurrence_rule: 'ONCE', contacts })),
+    )));
+
+    const result = await EventsSDK.getEvents();
+
+    expect(result.data?.map(event => event.id)).toEqual(['2027-02-28', '2027-03-01', '2027-03-02', '2027-03-03', '2028-03-31']);
+  });
+});
 
 describe('EventsSDK.deleteEvent', () => {
   let requests: Array<{ method: string; url: URL }>;
