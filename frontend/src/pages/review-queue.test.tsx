@@ -41,6 +41,16 @@ describe('ReviewQueue', () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it('does not say all caught up while the queue could not be refreshed', () => {
+    vi.mocked(useDrafts).mockReturnValue({
+      ...useDrafts(), drafts: [{ ...draft, status: 'APPROVED_WAITING' }], error: 'Database unavailable',
+    });
+    render(<ReviewQueue />);
+    fireEvent.click(screen.getByRole('button', { name: 'Needs Review' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Database unavailable');
+    expect(screen.queryByText('All caught up!')).not.toBeInTheDocument();
+  });
+
   it('shows approval failure without a success message and unlocks the action', async () => {
     approveDraft.mockRejectedValue(new Error('Draft was already sent'));
     render(<ReviewQueue />);

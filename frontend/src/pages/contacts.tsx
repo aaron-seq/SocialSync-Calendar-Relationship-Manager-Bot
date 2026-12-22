@@ -75,10 +75,9 @@ export function Contacts() {
   const navigate = useNavigate();
   const { contacts, isLoading, error: contactsError, addContact, updateContact, deleteContact, refetch } = useContacts();
   const { selectedContact: selectedSnapshot, select, clear } = useSelectedContact();
-  // Prefer the freshest copy from the list, so a new log updates the panel.
-  const selectedContact = selectedSnapshot
-    ? contacts.find(c => c.id === selectedSnapshot.id) ?? selectedSnapshot
-    : null;
+  // The copy in the list, so a new log updates the panel and a contact deleted
+  // on another device closes it.
+  const selectedContact = contacts.find(c => c.id === selectedSnapshot?.id) ?? null;
   const interactions = useInteractions(selectedContact?.id, { onChange: refetch });
   const { generateDraft, isGenerating } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();

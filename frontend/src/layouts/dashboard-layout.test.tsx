@@ -53,6 +53,25 @@ describe('DashboardLayout header', () => {
     expect(screen.queryByText(/looks healthy/i)).not.toBeInTheDocument();
   });
 
+  it('does not say in the notification list that nothing needs attention while drafts load', () => {
+    show({ messages: { isLoading: true } });
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(screen.getByRole('menu')).toHaveTextContent('Loading');
+    expect(screen.getByRole('menu')).not.toHaveTextContent('Nothing needs your attention');
+  });
+
+  it('asks for browser permission from its own button, not when the list opens', async () => {
+    const requestPermission = vi.fn().mockResolvedValue('granted');
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission });
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(requestPermission).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Enable browser notifications' }));
+    expect(await screen.findByText('Browser notifications enabled')).toBeInTheDocument();
+    expect(requestPermission).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
+  });
+
   it('names the navigation links when only their icons show', () => {
     show();
     for (const link of screen.getAllByRole('link')) expect(link).toHaveAttribute('aria-label');

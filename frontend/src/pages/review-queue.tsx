@@ -306,7 +306,7 @@ export function ReviewQueue() {
             ))}
           </AnimatePresence>
           
-          {filteredDrafts.length === 0 && drafts.length > 0 && (
+          {filteredDrafts.length === 0 && drafts.length > 0 && !error && (
             <GlassCard className="p-12 text-center">
               <CheckCircle className="w-12 h-12 text-cyber-emerald/50 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-moon-dust">All caught up!</h3>

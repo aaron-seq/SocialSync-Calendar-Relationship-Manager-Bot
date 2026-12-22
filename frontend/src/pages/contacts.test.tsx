@@ -260,6 +260,24 @@ describe('Contacts page: deleting a contact', () => {
     expect(deleteContact).toHaveBeenCalledOnce();
   });
 
+  it('takes no more clicks once it is closing', async () => {
+    askToDelete();
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(dialog).toHaveStyle({ pointerEvents: 'none' }));
+  });
+
+  it('closes the details of a contact that is no longer in the list', () => {
+    const { rerender } = renderPage();
+    fireEvent.click(screen.getByText('Sam Lee'));
+    expect(screen.getByRole('button', { name: 'Generate Draft' })).toBeInTheDocument();
+    // Deleted here or on another device: the refreshed list does not have it.
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [base] });
+    rerender(<MemoryRouter initialEntries={['/contacts']}><Contacts /></MemoryRouter>);
+    expect(screen.queryByText('Sam Lee')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Generate Draft' })).not.toBeInTheDocument();
+  });
+
   it('shows why a delete failed, keeps the contact and lets the user try again', async () => {
     deleteContact.mockRejectedValueOnce(new Error('Could not reach the database'));
     askToDelete();
