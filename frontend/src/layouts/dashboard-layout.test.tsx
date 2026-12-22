@@ -53,6 +53,12 @@ describe('DashboardLayout header', () => {
     expect(screen.queryByText(/looks healthy/i)).not.toBeInTheDocument();
   });
 
+  it('names the navigation links when only their icons show', () => {
+    show();
+    for (const link of screen.getAllByRole('link')) expect(link).toHaveAttribute('aria-label');
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+  });
+
   it("greets every user without someone else's name", () => {
     show();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Welcome back$/);

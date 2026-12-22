@@ -17,6 +17,24 @@ function fillAndSubmit() {
 }
 
 describe('ContactForm submit', () => {
+  it('moves focus to the first field that needs fixing', () => {
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Contact' }));
+    expect(screen.getByLabelText(/^Full Name/)).toHaveFocus();
+    expect(screen.getByText('Full name is required')).toBeInTheDocument();
+  });
+
+  it("does not write the contact's name to the console", async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={vi.fn().mockResolvedValue(undefined)} />);
+    fillAndSubmit();
+    await act(async () => {});
+    expect(JSON.stringify([...info.mock.calls, ...log.mock.calls])).not.toContain('Jamie');
+    info.mockRestore();
+    log.mockRestore();
+  });
+
   it('stays open while the save is pending and closes once it succeeds', async () => {
     const save = deferred();
     const onClose = vi.fn();

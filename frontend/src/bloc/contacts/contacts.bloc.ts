@@ -3,6 +3,7 @@ import { ContactsSDK } from '@/services/contactsSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useReloadTogether } from '@/hooks/useReloadTogether';
 import { sortByUrgency } from '@/utils/cadence';
 import type { Contact } from '@/types';
 
@@ -119,6 +120,8 @@ export function useContacts() {
       logger.error('Failed to load contacts', { error: result.error });
     }
   }, []);
+
+  useReloadTogether('contacts', state.error !== null, fetchContacts);
 
   // Subscribe to real-time changes
   useRealtime({

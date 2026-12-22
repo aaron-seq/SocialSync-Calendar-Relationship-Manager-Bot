@@ -7,11 +7,15 @@ const ASSETS_TO_CACHE = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS_TO_CACHE))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(ASSETS_TO_CACHE);
+    // The first visit loads the script and styles before this worker is in
+    // control. Without them the cached page would be blank offline.
+    const html = await (await cache.match('/')).text();
+    await cache.addAll([...html.matchAll(/"(\/assets\/[^"]+)"/g)].map((match) => match[1]));
+    await self.skipWaiting();
+  })());
 });
 
 // Only app files are cached: any other same-origin response (an API, an auth

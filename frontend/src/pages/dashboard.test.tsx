@@ -47,9 +47,9 @@ function mockContacts(contacts: Contact[], error: string | null = null) {
   });
 }
 
-function mockDrafts(error: string | null = null) {
+function mockDrafts(error: string | null = null, isLoading = false) {
   vi.mocked(useDrafts).mockReturnValue({
-    drafts: [], isLoading: false, isGenerating: false, error, refetch: refetchDrafts, generateDraft,
+    drafts: [], isLoading, isGenerating: false, error, refetch: refetchDrafts, generateDraft,
     approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(), markSent: vi.fn(), undoMarkSent: vi.fn(),
   });
 }
@@ -143,6 +143,12 @@ describe('Dashboard when contacts or drafts fail to load', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(refetchDrafts).toHaveBeenCalledTimes(1);
     expect(await within(alert).findByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('does not say there are no drafts before they have loaded', () => {
+    mockDrafts(null, true);
+    renderDashboard();
+    expect(screen.queryByText('No pending drafts')).not.toBeInTheDocument();
   });
 
   it('still shows the empty states when nothing failed', () => {

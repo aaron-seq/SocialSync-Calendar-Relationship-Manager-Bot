@@ -47,6 +47,7 @@ describe('LogContactPanel', () => {
 
     await act(async () => { finish(true); });
     expect(screen.queryByLabelText('Type')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add type or note' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
     expect(screen.getByLabelText('Type')).toHaveValue('MESSAGE_SENT');
     expect(screen.getByLabelText('Note (optional)')).toHaveValue('');

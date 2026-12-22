@@ -66,7 +66,7 @@ export class MessagesSDK {
           throw new Error(generation.error || 'Draft generation returned no usable message');
         }
 
-        // 4. Determine Status (Auto-send logic)
+        // 4. Determine Status (does it need review?)
         const status = determineDraftStatus(contactModel.defaultAutoPolicy, event, modelUsed);
 
         // 5. Save to Queue
@@ -242,15 +242,17 @@ export class MessagesSDK {
     return this.callDraftFunction('undo_mark_draft_sent', draftId);
   }
 
-  /** Both functions raise an error when they change nothing. */
+  /** Both functions raise an error when they change nothing, and return the draft's id. */
   private static async callDraftFunction(
     name: 'mark_draft_sent' | 'undo_mark_draft_sent',
     draftId: string,
   ): Promise<SDKResponse<void>> {
     return telemetry.measure(`MessagesSDK.${name}`, async () => {
       try {
-        const { error } = await this.client.rpc(name, { draft_id: draftId });
+        const { data, error } = await this.client.rpc(name, { draft_id: draftId });
         if (error) throw error;
+        // supabase-js reports a proxy's empty 404 as a success.
+        if (data !== draftId) throw new Error('The server did not confirm the change. Refresh the queue.');
         return { success: true, data: undefined, error: null };
       } catch (err) {
         telemetry.trackError(err as Error, `MessagesSDK.${name}`);

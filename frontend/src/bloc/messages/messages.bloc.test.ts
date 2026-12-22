@@ -48,6 +48,16 @@ it('keeps the queue and the error while a failed background refetch is retried',
   expect(result.current.error).toBe('offline');
 });
 
+it('does not go back to loading when an empty queue is refreshed', async () => {
+  vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValueOnce({ success: true, data: [], error: null });
+  const { result } = renderHook(() => useMessages());
+  expect(result.current.isLoading).toBe(true);
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  vi.mocked(MessagesSDK.getPendingDrafts).mockReturnValueOnce(new Promise(() => {}));
+  act(() => { void result.current.refetch(); });
+  expect(result.current.isLoading).toBe(false);
+});
+
 type Bloc = ReturnType<typeof useMessages>;
 it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>]>([
   ['approveDraft', bloc => bloc.approveDraft(draft)],

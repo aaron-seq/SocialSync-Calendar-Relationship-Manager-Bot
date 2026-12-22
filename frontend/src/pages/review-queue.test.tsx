@@ -35,6 +35,8 @@ describe('ReviewQueue', () => {
     render(<ReviewQueue />);
     expect(screen.getByRole('alert')).toHaveTextContent('Database unavailable');
     expect(screen.queryByText('No drafts yet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^0/)).not.toBeInTheDocument();
+    expect(screen.getByText('– Pending')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
   });

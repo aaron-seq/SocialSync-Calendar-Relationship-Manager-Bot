@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { DraftCard } from '@/components/draft-card';
 import { GlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ui/load-error';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useDrafts, filterByStatus, countByStatus } from '@/bloc/messages/messages.bloc';
@@ -84,6 +85,8 @@ export function ReviewQueue() {
   
   const pendingCount = statusCounts['WAITING_FOR_REVIEW'] || 0;
   const approvedCount = statusCounts['APPROVED_WAITING'] || 0;
+  /** A count, or a dash when the drafts could not be loaded. */
+  const shown = (count: number) => (error && drafts.length === 0 ? '–' : count);
   
   const handleApprove = async (draft: DraftWithContext) => {
     await runAction(() => approveDraft(draft), 'Draft approved');
@@ -157,12 +160,7 @@ export function ReviewQueue() {
     <div className="space-y-6">
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      {error && (
-        <div role="alert" className="glass-card p-4 text-toxic-rose">
-          <p>Could not load drafts: {error}</p>
-          <button onClick={() => refetch()} className="mt-2 underline">Retry</button>
-        </div>
-      )}
+      {error && <LoadError what="drafts" error={error} stale={drafts.length > 0} onRetry={refetch} />}
       
       {/* Edit Modal */}
       <AnimatePresence>
@@ -240,11 +238,11 @@ export function ReviewQueue() {
         <div className="flex gap-2">
           <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2">
             <Clock className="w-4 h-4 text-solar-amber" />
-            <span className="text-sm font-medium text-starlight">{pendingCount} Pending</span>
+            <span className="text-sm font-medium text-starlight">{shown(pendingCount)} Pending</span>
           </div>
           <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-cyber-emerald" />
-            <span className="text-sm font-medium text-starlight">{approvedCount} Approved</span>
+            <span className="text-sm font-medium text-starlight">{shown(approvedCount)} Approved</span>
           </div>
         </div>
       </div>
@@ -331,25 +329,25 @@ export function ReviewQueue() {
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">Awaiting review</span>
                 <span className="text-sm font-medium text-solar-amber">
-                  {drafts.filter(d => d.status === 'WAITING_FOR_REVIEW').length}
+                  {shown(pendingCount)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">Approved</span>
                 <span className="text-sm font-medium text-cyber-emerald">
-                  {drafts.filter(d => d.status === 'APPROVED_WAITING').length}
+                  {shown(approvedCount)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">Edited by you</span>
                 <span className="text-sm font-medium text-starlight">
-                  {drafts.filter(d => d.userEdited).length}
+                  {shown(drafts.filter(d => d.userEdited).length)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">From templates</span>
                 <span className="text-sm font-medium text-starlight">
-                  {drafts.filter(d => d.aiModelUsed === 'fallback-template').length}
+                  {shown(drafts.filter(d => d.aiModelUsed === 'fallback-template').length)}
                 </span>
               </div>
             </div>

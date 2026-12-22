@@ -62,6 +62,7 @@ export function DashboardLayout() {
             <NavLink
               key={item.path}
               to={item.path}
+              aria-label={item.label}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300
                 ${isActive 
@@ -80,6 +81,7 @@ export function DashboardLayout() {
         <div className="border-t border-white/5 pt-4 mt-4">
           <NavLink
             to="/settings"
+            aria-label="Settings"
             className="flex items-center gap-3 px-3 py-3 rounded-xl text-moon-dust hover:text-starlight hover:bg-white/5 transition-all duration-300"
           >
             <Settings className="w-5 h-5" />

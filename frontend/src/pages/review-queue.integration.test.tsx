@@ -76,7 +76,7 @@ it('marks an approved draft as sent and undoes it through /review and the real B
     const path = new URL(String(input)).pathname;
     if (path.includes('/rpc/')) {
       row.status = path.endsWith('/rpc/mark_draft_sent') ? 'SENT' : 'APPROVED_WAITING';
-      return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(row.id), { headers: { 'Content-Type': 'application/json' } });
     }
     return new Response(JSON.stringify(row.status === 'SENT' ? [] : [row]), {
       headers: { 'Content-Type': 'application/json' },

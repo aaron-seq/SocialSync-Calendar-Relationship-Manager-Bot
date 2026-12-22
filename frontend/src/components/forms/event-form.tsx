@@ -147,6 +147,8 @@ export function EventForm({
     }
     
     setErrors(newErrors);
+    // The form scrolls, so the message can be out of view.
+    if (Object.keys(newErrors).length > 0) document.getElementById(newErrors.contactId ? 'contact' : 'eventDate')?.focus();
     return Object.keys(newErrors).length === 0;
   };
 

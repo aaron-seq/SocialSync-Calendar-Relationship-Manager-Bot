@@ -93,7 +93,7 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
               </div>
               
               {/* Events for this date */}
-              <div className="ml-20 space-y-3">
+              <div className="ml-12 sm:ml-20 space-y-3">
                 {eventsByDate[date].map((event, eventIndex) => {
                   const Icon = eventIcons[event.eventType] || CalendarIcon
                   const daysUntil = calculateDaysUntil(event.eventDate)
@@ -112,17 +112,18 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
                         onClick={() => onEventClick?.(event)}
                         whileHover={{ x: 4 }}
                       >
-                        <div className="flex items-center gap-4">
+                        {/* On phones the details go below the icon and badge, so the name fits. */}
+                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-2">
                           {/* Event Icon */}
                           <div className={cn(
-                            'w-10 h-10 rounded-xl flex items-center justify-center',
+                            'w-10 h-10 flex-shrink-0 rounded-xl flex items-center justify-center',
                             significanceColors[event.significanceLevel]
                           )}>
                             <Icon className="w-5 h-5" />
                           </div>
                           
                           {/* Event Details */}
-                          <div className="flex-1 min-w-0">
+                          <div className="order-last sm:order-none basis-full sm:basis-0 grow min-w-0">
                             <h4 className="font-medium text-starlight truncate">
                               {event.contactName}
                             </h4>

@@ -116,7 +116,8 @@ jobs:
 
       # ubuntu-latest ships PostgreSQL server binaries; the script starts a
       # throwaway cluster, applies schema.sql and migrations, and checks that
-      # one user cannot read another user's rows.
+      # one user cannot read or change another user's rows, that marking a draft
+      # as sent can be undone, and that deleting all my data deletes only mine.
       - name: Run smoke test
         run: |
           PG_BIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"

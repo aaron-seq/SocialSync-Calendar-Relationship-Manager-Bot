@@ -104,7 +104,7 @@ export function LogContactPanel({ defaultLabel, defaultType = 'MESSAGE_SENT', on
               disabled={isLogging}
               onClick={async () => {
                 const saved = await onLog({ interactionType, summary: summary.trim() || undefined }).catch(() => false);
-                if (saved) reset();
+                if (saved) close();
               }}
             >
               Save log

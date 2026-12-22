@@ -36,14 +36,13 @@ import { useDrafts } from '@/bloc/messages/messages.bloc';
 import {
   useInteractions,
   defaultInteractionFor,
-  interactionTypeLabel,
   InteractionNotSyncedError,
 } from '@/bloc/interactions/interactions.bloc';
 import type { QuickLogOptions } from '@/bloc/interactions/interactions.bloc';
 import { LogContactButton } from '@/components/contacts/log-contact-button';
 import { LogContactPanel } from '@/components/contacts/log-contact-panel';
 import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
-import { platformLabel } from '@/utils/interaction-labels';
+import { interactionTypeLabel, platformLabel } from '@/utils/interaction-labels';
 import { DueChip } from '@/components/contacts/due-chip';
 import { getCadence } from '@/utils/cadence';
 import { getFrequencyDescription } from '@/utils/relationship-math';
@@ -310,6 +309,8 @@ export function Contacts() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.05 }}
+                // Each row is its own layer, so an open menu would sit behind the next one.
+                className={cn(openMenuId === contact.id && 'relative z-10')}
               >
                 <ClickableGlassCard
                   className={cn(
@@ -318,7 +319,8 @@ export function Contacts() {
                   )}
                   onClick={() => handleContactClick(contact)}
                 >
-                  <div className="flex items-center gap-4">
+                  {/* On phones the score and buttons go on a second line, so the name fits. */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-4">
                     {/* Avatar */}
                     <div className="w-12 h-12 rounded-xl bg-gradient-neon flex items-center justify-center flex-shrink-0">
                       <span className="text-lg font-bold text-white">
@@ -327,7 +329,7 @@ export function Contacts() {
                     </div>
                     
                     {/* Info */}
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 basis-[calc(100%-4.5rem)] sm:basis-0 min-w-0">
                       <div className="flex items-center gap-2">
                         <h3 className="font-medium text-starlight truncate">
                           {contact.fullName}
@@ -361,7 +363,7 @@ export function Contacts() {
                     </div>
                     
                     {/* Health Score */}
-                    <div className="text-right">
+                    <div className="mr-auto sm:mr-0 sm:text-right">
                       <div className="flex items-center gap-1">
                         {contact.healthScore > 50 ? (
                           <TrendingUp className="w-3 h-3 text-cyber-emerald" />
@@ -407,7 +409,7 @@ export function Contacts() {
                         <motion.div
                           initial={{ opacity: 0, scale: 0.95 }}
                           animate={{ opacity: 1, scale: 1 }}
-                          className="absolute right-0 top-full mt-1 z-10 glass-card rounded-xl p-2 min-w-32"
+                          className="absolute right-0 top-full mt-1 z-10 glass-card bg-void-slate/95 rounded-xl p-2 min-w-32"
                         >
                           <button
                             onClick={(e) => {
@@ -539,6 +541,7 @@ export function Contacts() {
                     logs={interactions.logs}
                     isLoading={interactions.isLoading}
                     error={interactions.error}
+                    onRetry={interactions.refetch}
                     onDelete={handleDeleteLog}
                   />
                 </div>

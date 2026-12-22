@@ -9,7 +9,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { isEqual, parseISO } from 'date-fns';
 import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
 import { logger } from '@/lib/logger';
-export { interactionTypeLabel } from '@/utils/interaction-labels';
 export { InteractionNotSyncedError };
 import type { Channel, Contact, InteractionLog, InteractionPlatform, InteractionType } from '@/types';
 

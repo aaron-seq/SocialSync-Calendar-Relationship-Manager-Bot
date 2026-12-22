@@ -14,8 +14,8 @@ interface LoadErrorProps {
 }
 
 export function LoadError({ what, error, stale = false, onRetry }: LoadErrorProps) {
-  // Running the retry as a transition also holds back a bloc's "error cleared"
-  // update until the result is in, so the empty state doesn't flash meanwhile.
+  // Running the retry as a transition also holds back a bloc's isLoading update
+  // until the result is in, so the page isn't swapped for a loading message.
   const [isRetrying, startRetry] = useTransition();
 
   return (

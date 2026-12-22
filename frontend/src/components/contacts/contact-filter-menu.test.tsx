@@ -46,6 +46,7 @@ describe('ContactFilterMenu', () => {
     expect(screen.getByLabelText('Due')).toHaveValue('reach_out');
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(onChange).toHaveBeenLastCalledWith(DEFAULT_CONTACT_FILTERS);
+    expect(button).toHaveFocus();
   });
 });
 

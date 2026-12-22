@@ -246,12 +246,13 @@ describe('MessagesSDK mark as sent', () => {
     calls = [];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
-      calls.push({ path, body: JSON.parse(String(init?.body)) });
+      const body = JSON.parse(String(init?.body));
+      calls.push({ path, body });
       const [from, to] = path.endsWith('/undo_mark_draft_sent')
         ? ['SENT', 'APPROVED_WAITING'] as const : ['APPROVED_WAITING', 'SENT'] as const;
       if (status !== from) return json({ code: 'P0001', message: 'Draft is unavailable. Refresh the queue.' }, 400);
       status = to;
-      return new Response(null, { status: 204 });
+      return json(body.draft_id);
     }));
   });
 
@@ -274,6 +275,14 @@ describe('MessagesSDK mark as sent', () => {
       expect(result.error?.message).toBe('Draft is unavailable. Refresh the queue.');
       expect(status).toBe(from);
     });
+
+  // supabase-js reports an empty 404 (a proxy's, say) as a success with no data.
+  it.each(['markSent', 'undoMarkSent'] as const)('does not take an unconfirmed %s for a success', async action => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    const result = await MessagesSDK[action]('draft-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/did not confirm/);
+  });
 
   it('reports a refused undo', async () => {
     const result = await MessagesSDK.undoMarkSent('draft-1');

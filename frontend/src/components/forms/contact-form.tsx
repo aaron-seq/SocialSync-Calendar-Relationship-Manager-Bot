@@ -151,6 +151,9 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
     }
     
     setErrors(newErrors);
+    // The form scrolls, so the message can be out of view.
+    const firstInvalid = newErrors.fullName ? 'fullName' : newErrors.phoneNumber ? 'phone' : 'email';
+    if (Object.keys(newErrors).length > 0) document.getElementById(firstInvalid)?.focus();
     return Object.keys(newErrors).length === 0;
   };
 
@@ -167,7 +170,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
     
     try {
       const contactData: ContactFormData = {
-        userId: 'user', // Will be set by the BLoC layer
+        userId: 'user', // ContactsSDK sets the real one
         fullName: fullName.trim(),
         // Blank means "clear it": undefined would leave the old value in place.
         nickname: nickname.trim(),
@@ -184,7 +187,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
         tags: editContact && !tagsEdited ? editContact.tags : tags,
       };
       
-      logger.info(isEditing ? 'Updating contact' : 'Creating contact', { fullName });
+      logger.info(isEditing ? 'Updating contact' : 'Creating contact');
       await onSubmit(contactData);
       onClose();
     } catch (error) {
