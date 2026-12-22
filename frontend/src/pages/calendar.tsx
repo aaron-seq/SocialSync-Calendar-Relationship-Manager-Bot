@@ -27,7 +27,7 @@ import type { Event, EventWithContact } from '@/types';
 
 export function Calendar() {
   const { events, isLoading: eventsLoading, error: eventsError, refetch: refetchEvents, addEvent, deleteEvent } = useEvents();
-  const { contacts, isLoading: contactsLoading } = useContacts();
+  const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts();
   const { toasts, addToast, dismissToast } = useToasts();
   
   const [selectedEvent, setSelectedEvent] = useState<EventWithContact | null>(null);
@@ -128,7 +128,9 @@ export function Calendar() {
         </div>
       </div>
       
-      {contacts.length === 0 && (
+      {contactsError ? (
+        <LoadError what="contacts" error={contactsError} stale={contacts.length > 0} onRetry={refetchContacts} />
+      ) : contacts.length === 0 && (
         <GlassCard className="p-4 border-solar-amber/30">
           <p className="text-sm text-solar-amber">
             Add contacts first before creating events
@@ -160,7 +162,7 @@ export function Calendar() {
               <EmptyState
                 icon={CalendarIcon}
                 title="No events yet"
-                description={contacts.length > 0 
+                description={contacts.length > 0 || contactsError
                   ? "Add events to track birthdays, anniversaries, and more"
                   : "Add contacts first, then create events for them"
                 }

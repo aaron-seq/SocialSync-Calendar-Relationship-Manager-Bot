@@ -5,6 +5,7 @@ import { subDays } from 'date-fns';
 import { Dashboard } from '@/pages/dashboard';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { useEvents } from '@/bloc/events/events.bloc';
+import { useDrafts } from '@/bloc/messages/messages.bloc';
 import { useInteractions } from '@/bloc/interactions/interactions.bloc';
 import type { Contact, EventWithContact } from '@/types';
 
@@ -21,7 +22,7 @@ vi.mock('@/bloc/events/events.bloc', async importOriginal => ({
   useEvents: vi.fn(),
 }));
 vi.mock('@/bloc/messages/messages.bloc', () => ({
-  useDrafts: () => ({ drafts: [], isGenerating: false, generateDraft: vi.fn() }),
+  useDrafts: vi.fn(),
 }));
 vi.mock('@/components/orbit-view/orbit-view', () => ({ OrbitView: () => null }));
 
@@ -36,6 +37,22 @@ const quickLog = vi.fn();
 const undo = vi.fn();
 const refetch = vi.fn();
 const refetchEvents = vi.fn();
+const refetchDrafts = vi.fn();
+const generateDraft = vi.fn();
+
+function mockContacts(contacts: Contact[], error: string | null = null) {
+  vi.mocked(useContacts).mockReturnValue({
+    contacts, isLoading: false, error, refetch,
+    addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
+  });
+}
+
+function mockDrafts(error: string | null = null) {
+  vi.mocked(useDrafts).mockReturnValue({
+    drafts: [], isLoading: false, isGenerating: false, error, refetch: refetchDrafts, generateDraft,
+    approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(),
+  });
+}
 
 function mockEvents(events: EventWithContact[], error: string | null = null) {
   vi.mocked(useEvents).mockReturnValue({
@@ -74,10 +91,10 @@ beforeEach(() => {
     person(20, null),
     person(21, 1),
   ];
-  vi.mocked(useContacts).mockReturnValue({
-    contacts, isLoading: false, error: null, refetch,
-    addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
-  });
+  mockContacts(contacts);
+  mockDrafts();
+  refetch.mockResolvedValue(undefined);
+  refetchDrafts.mockResolvedValue(undefined);
   mockEvents([]);
   refetchEvents.mockResolvedValue(undefined);
   quickLog.mockResolvedValue({ id: 'log-1' });
@@ -85,6 +102,58 @@ beforeEach(() => {
   vi.mocked(useInteractions).mockReturnValue({
     logs: [], isLoading: false, error: null, isLogging: () => false,
     refetch: vi.fn(), quickLog, remove: undo, undo,
+  });
+});
+
+describe('Dashboard when contacts or drafts fail to load', () => {
+  it('shows the contacts error with Retry and no good news about contacts', async () => {
+    mockContacts([], 'Network error');
+    renderDashboard();
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Could not load contacts: Network error');
+    for (const goodNews of [
+      'All relationships healthy', 'Add contacts to start', 'Add contacts to track', 'No contacts yet', '0 contacts', /Nobody is due/,
+    ]) {
+      expect(screen.queryByText(goodNews)).not.toBeInTheDocument();
+    }
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(await within(alert).findByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('keeps loaded contacts when a refresh fails', () => {
+    mockContacts([person(6, 46)], 'Network error');
+    renderDashboard();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh contacts: Network error');
+    expect(screen.getByText('Person 6')).toBeInTheDocument();
+    expect(screen.getByText('1 in network')).toBeInTheDocument();
+  });
+
+  it('shows the drafts error with Retry instead of "No pending drafts"', async () => {
+    mockDrafts('Network error');
+    renderDashboard();
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Could not load drafts: Network error');
+    expect(screen.queryByText('No pending drafts')).not.toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(refetchDrafts).toHaveBeenCalledTimes(1);
+    expect(await within(alert).findByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('still shows the empty states when nothing failed', () => {
+    mockContacts([]);
+    renderDashboard();
+
+    expect(screen.getByText('No contacts yet')).toBeInTheDocument();
+    expect(screen.getByText('All relationships healthy')).toBeInTheDocument();
+    expect(screen.getByText('No pending drafts')).toBeInTheDocument();
+    expect(screen.getByText(/Nobody is due/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

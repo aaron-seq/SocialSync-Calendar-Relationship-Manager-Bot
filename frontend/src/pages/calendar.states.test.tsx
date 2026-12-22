@@ -115,6 +115,30 @@ describe('Calendar filter', () => {
   });
 });
 
+describe('Calendar when contacts fail to load', () => {
+  it('shows the error with Retry instead of asking to add contacts', async () => {
+    mockContacts([], 'Network error');
+    renderCalendar([]);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Could not load contacts: Network error');
+    expect(screen.queryByText(/Add contacts first/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(refetchContacts).toHaveBeenCalledTimes(1);
+    expect(await within(alert).findByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('still asks to add contacts when there are none', () => {
+    mockContacts([]);
+    renderCalendar([]);
+
+    expect(screen.getByText('Add contacts first before creating events')).toBeInTheDocument();
+    expect(screen.getByText('Add contacts first, then create events for them')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
 describe('Calendar timeline rows', () => {
   const row = (name: string) => screen.getByRole('heading', { name }).parentElement;
 
