@@ -157,6 +157,19 @@ describe('Dashboard when contacts or drafts fail to load', () => {
   });
 });
 
+describe('Dashboard: Generate Draft', () => {
+  it('shows the error and keeps the dialog open when generating fails', async () => {
+    generateDraft.mockRejectedValue(new Error('Contact not found'));
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'c6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+
+    expect(await screen.findByText('Contact not found')).toBeInTheDocument();
+    expect(screen.getByRole('combobox')).toHaveValue('c6');
+  });
+});
+
 describe('Dashboard: Upcoming list', () => {
   afterEach(() => { vi.useRealTimers(); });
 

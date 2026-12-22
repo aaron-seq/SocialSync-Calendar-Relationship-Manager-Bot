@@ -60,17 +60,16 @@ export function Dashboard() {
       return;
     }
     
-    const draft = await generateDraft(generateContactId);
-    
-    if (draft) {
+    try {
+      const draft = await generateDraft(generateContactId);
       setShowGenerateModal(false);
       setGenerateContactId('');
       addToast({ 
         type: 'success', 
         message: `Draft created for ${draft.contactName}! View in War Room.` 
       });
-    } else {
-      addToast({ type: 'error', message: 'Failed to generate draft' });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Failed to generate draft' });
     }
   };
   
