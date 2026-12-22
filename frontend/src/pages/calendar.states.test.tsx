@@ -49,6 +49,72 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+describe('Calendar filter', () => {
+  const alice = event({});
+  const bob = event({ id: 'e2', seriesId: 'e2', contactName: 'Bob', eventType: 'ANNIVERSARY', significanceLevel: 'HIGH' });
+  const cara = event({ id: 'e3', seriesId: 'e3', contactName: 'Cara', eventDate: '2027-02-01', significanceLevel: 'HIGH' });
+
+  const shown = () => ['Alice', 'Bob', 'Cara'].filter(name => screen.queryByRole('heading', { name }));
+  const counts = () => ['Total Events', 'Birthdays', 'High Significance']
+    .map(label => Number(screen.getByText(label).nextElementSibling?.textContent));
+  const chooseType = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Event type'), { target: { value } });
+
+  it('narrows the timeline and every count, and clearing restores all events', () => {
+    renderCalendar([alice, bob, cara]);
+    const button = screen.getByRole('button', { name: 'Filter' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(counts()).toEqual([3, 2, 2]);
+    expect(screen.getByText('2 events')).toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    chooseType('BIRTHDAY');
+    expect(shown()).toEqual(['Alice', 'Cara']);
+    expect(counts()).toEqual([2, 2, 1]);
+    expect(screen.queryByText('2 events')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'High significance only' }));
+    expect(shown()).toEqual(['Cara']);
+    expect(counts()).toEqual([1, 1, 1]);
+    expect(button).toHaveTextContent('Filter (2 on)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(shown()).toEqual(['Alice', 'Bob', 'Cara']);
+    expect(counts()).toEqual([3, 2, 2]);
+    expect(button).toHaveTextContent(/^Filter$/);
+    expect(button).toHaveFocus();
+  });
+
+  it('closes on Escape, returns focus to the button and keeps the filter', () => {
+    renderCalendar([alice, bob]);
+    const button = screen.getByRole('button', { name: 'Filter' });
+    fireEvent.click(button);
+    chooseType('ANNIVERSARY');
+
+    const select = screen.getByLabelText('Event type');
+    select.focus();
+    fireEvent.keyDown(select, { key: 'Escape' });
+
+    expect(screen.queryByLabelText('Event type')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(shown()).toEqual(['Bob']);
+  });
+
+  it('says nothing matches, rather than that there are no events, and offers to clear', () => {
+    renderCalendar([alice]);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    chooseType('WEDDING');
+    fireEvent.keyDown(screen.getByLabelText('Event type'), { key: 'Escape' });
+
+    expect(screen.getByText('No events match these filters')).toBeInTheDocument();
+    expect(screen.queryByText('No events yet')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(shown()).toEqual(['Alice']);
+  });
+});
+
 describe('Calendar when events fail to load', () => {
   it('shows the error with Retry instead of the empty state', async () => {
     renderCalendar([], 'Network error');

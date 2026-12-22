@@ -12,6 +12,7 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
+import { EventFilterMenu, DEFAULT_EVENT_FILTERS } from '@/components/calendar/event-filter-menu';
 import { Timeline } from '@/components/calendar/timeline';
 import { GlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -21,7 +22,7 @@ import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { useEvents, calculateDaysUntil, countByEventType } from '@/bloc/events/events.bloc';
 import { formatEventDate } from '@/utils/date-logic';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
-import { Calendar as CalendarIcon, Plus, Filter } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus } from 'lucide-react';
 import type { Event, EventWithContact } from '@/types';
 
 export function Calendar() {
@@ -31,6 +32,7 @@ export function Calendar() {
   
   const [selectedEvent, setSelectedEvent] = useState<EventWithContact | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [filters, setFilters] = useState(DEFAULT_EVENT_FILTERS);
   // Occurrence id whose delete is awaiting confirmation; resets when another event is picked.
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -44,8 +46,13 @@ export function Calendar() {
     setConfirmDeleteId(null);
   }
 
+  const visibleEvents = events.filter(e =>
+    (filters.eventType === 'ALL' || e.eventType === filters.eventType) &&
+    (!filters.highOnly || e.significanceLevel === 'HIGH')
+  );
+
   // Calculate stats
-  const upcomingEvents = events.filter(e => calculateDaysUntil(e.eventDate) >= 0);
+  const upcomingEvents = visibleEvents.filter(e => calculateDaysUntil(e.eventDate) >= 0);
   const eventTypeCounts = countByEventType(upcomingEvents);
   const birthdayCount = eventTypeCounts['BIRTHDAY'] || 0;
   const highSignificanceCount = upcomingEvents.filter(e => e.significanceLevel === 'HIGH').length;
@@ -109,10 +116,7 @@ export function Calendar() {
         </div>
         
         <div className="flex gap-2">
-          <button className="btn-neon flex items-center gap-2">
-            <Filter className="w-4 h-4" />
-            Filter
-          </button>
+          <EventFilterMenu filters={filters} onChange={setFilters} />
           <button 
             className="btn-neon-solid flex items-center gap-2"
             onClick={handleAddEvent}
@@ -140,10 +144,17 @@ export function Calendar() {
             {eventsError && (
               <LoadError what="events" error={eventsError} stale={events.length > 0} onRetry={refetchEvents} />
             )}
-            {events.length > 0 ? (
+            {visibleEvents.length > 0 ? (
               <Timeline 
-                events={events}
+                events={visibleEvents}
                 onEventClick={(event) => setSelectedEvent(event as EventWithContact)}
+              />
+            ) : events.length > 0 ? (
+              <EmptyState
+                icon={CalendarIcon}
+                title="No events match these filters"
+                description="Choose another event type, or clear the filters to see every event"
+                action={{ label: 'Clear filters', onClick: () => setFilters(DEFAULT_EVENT_FILTERS) }}
               />
             ) : !eventsError && (
               <EmptyState
