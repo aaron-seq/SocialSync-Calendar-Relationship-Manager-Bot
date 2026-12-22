@@ -98,7 +98,8 @@ export function useInteractions(
   }, [contactId]);
 
   const fetchLogs = useCallback(async (id: string) => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    // The last error, with its Retry button, stays until the new result is in.
+    setState(prev => ({ ...prev, isLoading: true }));
     const result = await InteractionsSDK.list(id, TIMELINE_LIMIT);
     // Ignore a response for a contact that is no longer selected.
     if (contactIdRef.current !== id) return;

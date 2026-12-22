@@ -41,7 +41,7 @@ export function useMessages() {
     error: null,
   });
 
-  // As in the contacts bloc: once loaded, a refetch keeps the page on screen
+  // As in the contacts bloc: after the first load a refetch keeps the page on screen
   // (with its Undo toast), even when the queue is empty.
   const hasLoadedRef = useRef(false);
 
@@ -50,9 +50,9 @@ export function useMessages() {
     setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
     
     const result = await MessagesSDK.getPendingDrafts();
+    hasLoadedRef.current = true;
 
     if (result.success) {
-      hasLoadedRef.current = true;
       setState({
         drafts: result.data,
         isLoading: false,

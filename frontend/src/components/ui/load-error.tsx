@@ -2,7 +2,7 @@
  * Alert for a list that failed to load, with a Retry button. Shown instead of
  * the list's empty state, or above the older data still on screen.
  */
-import { useTransition } from 'react';
+import { useState } from 'react';
 
 interface LoadErrorProps {
   /** What failed to load, as it reads in "Could not load ...". */
@@ -14,9 +14,17 @@ interface LoadErrorProps {
 }
 
 export function LoadError({ what, error, stale = false, onRetry }: LoadErrorProps) {
-  // Running the retry as a transition also holds back a bloc's isLoading update
-  // until the result is in, so the page isn't swapped for a loading message.
-  const [isRetrying, startRetry] = useTransition();
+  const [isRetrying, setIsRetrying] = useState(false);
+
+  // Not a transition: React would hold back a page change until the retry ends.
+  const retry = async () => {
+    setIsRetrying(true);
+    try {
+      await onRetry();
+    } finally {
+      setIsRetrying(false);
+    }
+  };
 
   return (
     <div
@@ -28,7 +36,7 @@ export function LoadError({ what, error, stale = false, onRetry }: LoadErrorProp
         type="button"
         className="shrink-0 font-medium underline disabled:opacity-50"
         disabled={isRetrying}
-        onClick={() => startRetry(onRetry)}
+        onClick={() => { void retry(); }}
       >
         {isRetrying ? 'Retrying...' : 'Retry'}
       </button>

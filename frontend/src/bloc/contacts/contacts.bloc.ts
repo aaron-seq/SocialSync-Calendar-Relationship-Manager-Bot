@@ -89,9 +89,9 @@ export function useContacts() {
     error: null,
   });
 
-  // Only the first load (and retries until one succeeds) shows the loading
-  // state. Later refetches (after a write or a realtime event) keep the
-  // current list on screen.
+  // Only the first load shows the loading state, which replaces the page. Later
+  // ones (a retry, after a write, a realtime event) keep what is on screen: the
+  // list, or the error and any open form.
   const hasLoadedRef = useRef(false);
 
   const fetchContacts = useCallback(async () => {
@@ -99,9 +99,9 @@ export function useContacts() {
     
     // Use SDK
     const result = await ContactsSDK.getContacts();
+    hasLoadedRef.current = true;
 
     if (result.success) {
-      hasLoadedRef.current = true;
       setState({
         // Most overdue first, from the recomputed last-contact data (B9).
         contacts: sortByUrgency(result.data),

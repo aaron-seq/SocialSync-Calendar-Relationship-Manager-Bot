@@ -58,6 +58,15 @@ it('does not go back to loading when an empty queue is refreshed', async () => {
   expect(result.current.isLoading).toBe(false);
 });
 
+it('keeps the error, not a loading state, while a failed first load is retried', async () => {
+  vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') });
+  const { result } = renderHook(() => useMessages());
+  await waitFor(() => expect(result.current).toMatchObject({ error: 'offline', isLoading: false }));
+  vi.mocked(MessagesSDK.getPendingDrafts).mockReturnValueOnce(new Promise(() => {}));
+  act(() => { void result.current.refetch(); });
+  expect(result.current).toMatchObject({ error: 'offline', isLoading: false });
+});
+
 type Bloc = ReturnType<typeof useMessages>;
 it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>]>([
   ['approveDraft', bloc => bloc.approveDraft(draft)],
