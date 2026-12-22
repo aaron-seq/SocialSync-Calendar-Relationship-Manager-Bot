@@ -30,7 +30,12 @@ import type { ContactFilters } from '@/bloc/contacts/contacts.bloc';
 import { ContactFilterMenu } from '@/components/contacts/contact-filter-menu';
 import { collectTags } from '@/utils/tags';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
-import { useInteractions, defaultInteractionFor, interactionTypeLabel } from '@/bloc/interactions/interactions.bloc';
+import {
+  useInteractions,
+  defaultInteractionFor,
+  interactionTypeLabel,
+  InteractionNotSyncedError,
+} from '@/bloc/interactions/interactions.bloc';
 import type { QuickLogOptions } from '@/bloc/interactions/interactions.bloc';
 import { LogContactButton } from '@/components/contacts/log-contact-button';
 import { LogContactPanel } from '@/components/contacts/log-contact-panel';
@@ -66,7 +71,7 @@ const relationTypeColors: Record<string, string> = {
 
 export function Contacts() {
   const navigate = useNavigate();
-  const { contacts, isLoading, addContact, updateContact, deleteContact, refetch } = useContacts();
+  const { contacts, isLoading, error: contactsError, addContact, updateContact, deleteContact, refetch } = useContacts();
   const { selectedContact: selectedSnapshot, select, clear } = useSelectedContact();
   // Prefer the freshest copy from the list, so a new log updates the panel.
   const selectedContact = selectedSnapshot
@@ -134,7 +139,11 @@ export function Contacts() {
     }
   };
   
-  /** Resolves true when the log was saved; failures are shown as a toast. */
+  /**
+   * Resolves true when the log was saved; failures are shown as a toast. A log
+   * that was saved without updating the contact still counts as saved, so the
+   * panel clears its draft and a second Save does not add a duplicate.
+   */
   const handleQuickLog = async (contact: Contact, options?: QuickLogOptions): Promise<boolean> => {
     try {
       const log = await interactions.quickLog(contact, options);
@@ -146,6 +155,10 @@ export function Contacts() {
       });
       return true;
     } catch (err) {
+      if (err instanceof InteractionNotSyncedError) {
+        addToast({ type: 'warning', message: err.message });
+        return true;
+      }
       addToast({ type: 'error', message: (err as Error).message || 'Could not log contact' });
       return false;
     }
@@ -226,6 +239,12 @@ export function Contacts() {
         </button>
       </div>
       
+      {contactsError && (
+        <div role="alert" className="px-4 py-3 rounded-xl bg-toxic-rose/10 border border-toxic-rose/30 text-sm text-toxic-rose">
+          {contacts.length > 0 ? 'Could not refresh contacts' : 'Could not load contacts'}: {contactsError}
+        </div>
+      )}
+
       {/* Search & Filter */}
       <div className="flex gap-3">
         <div className="relative flex-1">

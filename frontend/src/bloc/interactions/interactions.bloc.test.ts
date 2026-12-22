@@ -79,6 +79,35 @@ describe('useInteractions', () => {
     expect(result.current.logs).toEqual([]);
   });
 
+  it("clears the previous contact's logs as soon as the selection changes", async () => {
+    const { result, rerender } = renderHook(({ id }) => useInteractions(id), { initialProps: { id: 'c1' } });
+    await waitFor(() => expect(result.current.logs).toEqual([log()]));
+
+    let finish!: () => void;
+    vi.mocked(InteractionsSDK.list).mockReturnValue(new Promise(resolve => {
+      finish = () => resolve({ success: true, data: [log({ id: 'log-b', contactId: 'c2' })], error: null });
+    }));
+    rerender({ id: 'c2' });
+
+    // Contact A's logs (with their delete buttons) must not show in B's panel.
+    expect(result.current.logs).toEqual([]);
+    expect(result.current.isLoading).toBe(true);
+
+    await act(async () => { finish(); });
+    expect(result.current.logs).toEqual([log({ id: 'log-b', contactId: 'c2' })]);
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("does not show the previous contact's load error after the selection changes", async () => {
+    vi.mocked(InteractionsSDK.list).mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') });
+    const { result, rerender } = renderHook(({ id }) => useInteractions(id), { initialProps: { id: 'c1' } });
+    await waitFor(() => expect(result.current.error).toBe('offline'));
+
+    vi.mocked(InteractionsSDK.list).mockReturnValue(new Promise(() => {}));
+    rerender({ id: 'c2' });
+    expect(result.current.error).toBeNull();
+  });
+
   it('quick-logs with the contact default, refreshes the timeline and tells the caller', async () => {
     const onChange = vi.fn();
     const { result } = renderHook(() => useInteractions('c1', { onChange }));
@@ -192,6 +221,38 @@ describe('useInteractions', () => {
     expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2');
     expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
     expect(onChange).toHaveBeenCalledOnce();
+  });
+
+  it('undo restores the last-contact date from before the log', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({
+      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: '2026-11-01T00:00:00+00:00' }, error: null,
+    });
+    const { result } = renderHook(() => useInteractions('c1'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => { await result.current.quickLog(contact); });
+    await act(async () => { await result.current.undo('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2', { restoreTo: '2026-11-01T00:00:00+00:00' });
+  });
+
+  it('undo restores a null date from before the log', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({
+      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: null }, error: null,
+    });
+    const { result } = renderHook(() => useInteractions(null));
+    await act(async () => { await result.current.quickLog(contact); });
+    await act(async () => { await result.current.undo('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2', { restoreTo: null });
+  });
+
+  it('deleting a log from the timeline recomputes from the remaining logs', async () => {
+    vi.mocked(InteractionsSDK.log).mockResolvedValue({
+      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: '2026-11-01T00:00:00+00:00' }, error: null,
+    });
+    const { result } = renderHook(() => useInteractions('c1'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => { await result.current.quickLog(contact); });
+    await act(async () => { await result.current.remove('log-2'); });
+    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2');
   });
 
   it('throws when removing fails', async () => {
