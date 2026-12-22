@@ -19,6 +19,7 @@ import { Modal } from '@/components/ui/modal';
 import { ContactForm } from '@/components/forms/contact-form';
 import type { ContactFormData } from '@/components/forms/contact-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
+import { LoadError } from '@/components/ui/load-error';
 import { cn, getHealthColor, getAutomationPolicyStyle } from '@/lib/utils';
 import {
   useContacts,
@@ -260,10 +261,7 @@ export function Contacts() {
       </div>
       
       {contactsError && (
-        <div role="alert" className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-toxic-rose/10 border border-toxic-rose/30 text-sm text-toxic-rose">
-          <span>{contacts.length > 0 ? 'Could not refresh contacts' : 'Could not load contacts'}: {contactsError}</span>
-          <button type="button" className="btn-neon text-sm" onClick={() => { void refetch(); }}>Retry</button>
-        </div>
+        <LoadError what="contacts" error={contactsError} stale={contacts.length > 0} onRetry={refetch} />
       )}
 
       {/* Search & Filter */}

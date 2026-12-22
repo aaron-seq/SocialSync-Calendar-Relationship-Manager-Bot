@@ -79,6 +79,8 @@ it('shows loading, not an empty list, while retrying a failed first load', async
   vi.mocked(ContactsSDK.getContacts).mockReturnValue(new Promise(() => {}));
   act(() => { void result.current.refetch(); });
   expect(result.current.isLoading).toBe(true);
+  // The error stays until the result is in, so no page falls back to its empty state.
+  expect(result.current.error).toBe('down');
 });
 
 it('drops a deleted contact from the list even when the refresh after it fails', async () => {

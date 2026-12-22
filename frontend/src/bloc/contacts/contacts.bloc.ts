@@ -94,7 +94,7 @@ export function useContacts() {
   const hasLoadedRef = useRef(false);
 
   const fetchContacts = useCallback(async () => {
-    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current, error: null }));
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
     
     // Use SDK
     const result = await ContactsSDK.getContacts();

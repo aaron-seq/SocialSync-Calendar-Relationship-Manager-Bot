@@ -147,10 +147,12 @@ describe('Calendar timeline rows', () => {
       event({ originalYear: 1990 }),
       event({ id: 'e2', contactName: 'Bob' }),
       event({ id: 'e3', contactName: 'Cara', eventType: 'ANNIVERSARY', originalYear: 2010 }),
+      event({ id: 'e4', contactName: 'Dana', eventDate: '2026-12-23', originalYear: 1990 }),
     ]);
 
     expect(row('Alice')).toHaveTextContent(/in 6 days · Turns 37$/);
     expect(row('Bob')).toHaveTextContent(/in 6 days$/);
+    expect(row('Dana')).toHaveTextContent(/5 days ago · Turned 36$/);
     expect(row('Cara')).toHaveTextContent(/in 6 days$/);
     expect(screen.getAllByText(/Turns/)).toHaveLength(1);
   });

@@ -131,7 +131,7 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
                             </p>
                             <p className="text-xs text-neon-violet font-medium">
                               {daysUntil === 0 ? 'Today' : relativeDays.format(daysUntil, 'day')}
-                              {age !== null && ` · Turns ${age}`}
+                              {age !== null && ` · ${daysUntil < 0 ? 'Turned' : 'Turns'} ${age}`}
                             </p>
                           </div>
                           
