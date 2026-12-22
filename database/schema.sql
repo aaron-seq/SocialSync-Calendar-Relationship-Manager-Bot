@@ -667,3 +667,34 @@ end $$;
 alter table contacts replica identity full;
 alter table events replica identity full;
 alter table message_queue replica identity full;
+
+-- =============================================================================
+-- 10. DELETE ALL MY DATA
+-- =============================================================================
+-- Deletes every row the caller owns, as one transaction: any error leaves all
+-- of it in place. It runs with the caller's rights, so the row-level security
+-- policies above apply as well. The sign-in record in auth.users stays.
+-- A new table with user data must be covered here;
+-- database/tests/delete-my-data.sql fails until it is.
+
+-- Returns the caller's id. The app clears the browser's only way into the account
+-- after this call, so it needs a positive answer rather than an empty one.
+create or replace function public.delete_my_data()
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in' using errcode = '28000';
+  end if;
+  -- Events, drafts and interaction logs go with their contact (on delete cascade).
+  delete from public.contacts where user_id = auth.uid();
+  delete from public.user_assets where user_id = auth.uid();
+  delete from public.user_preferences where user_id = auth.uid();
+  return auth.uid();
+end $$;
+
+revoke execute on function public.delete_my_data() from public, anon;
+grant execute on function public.delete_my_data() to authenticated;

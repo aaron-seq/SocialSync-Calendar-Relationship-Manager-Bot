@@ -3,7 +3,7 @@
  * Table access lives in the *SDK.ts files.
  */
 
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createClient, isAuthError, isAuthRetryableFetchError, SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import type { Result } from '@/types';
 
@@ -18,6 +18,72 @@ const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 // =============================================================================
 
 let supabaseClient: SupabaseClient | null = null;
+
+/**
+ * Set once this browser has had a session. An anonymous account can only be
+ * reached through its stored session, so when that is gone this is the only
+ * sign that there was an account, and that this is not a first run.
+ */
+const HAD_ACCOUNT_KEY = 'socialsync:had-account';
+
+/** Prefix of every local storage key this app writes itself. */
+const APP_KEY_PREFIX = 'socialsync:';
+
+function rememberAccount(): void {
+  try {
+    localStorage.setItem(HAD_ACCOUNT_KEY, '1');
+  } catch {
+    // Storage blocked: the session isn't stored either.
+  }
+}
+
+function hadAccount(): boolean {
+  try {
+    return localStorage.getItem(HAD_ACCOUNT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Looks under supabase-js's default storage key for this project. */
+function hasStoredSession(): boolean {
+  try {
+    const [project] = new URL(SUPABASE_URL).hostname.split('.');
+    return localStorage.getItem(`sb-${project}-auth-token`) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The fetch every Supabase request goes through. Two answers would otherwise
+ * lose data or hide a failure:
+ *
+ * - auth-js deletes the stored session after any failed token refresh except a
+ *   network error or a 502, 503 or 504. A 500, a rate limit (429), a gateway's
+ *   401 or a proxy's HTML page would cost the user their account. Only a 400
+ *   with a JSON body is the auth server refusing the token itself; anything
+ *   else is thrown, which auth-js treats as a network error: it retries and
+ *   keeps the session.
+ * - Without a session supabase-js sends the anon key, and row-level security
+ *   answers every read with an empty list. Fail those requests instead.
+ */
+const supabaseFetch: typeof fetch = async (input, init) => {
+  const url = String(input);
+  if (
+    url.includes('/rest/v1/') &&
+    new Headers(init?.headers).get('Authorization') === `Bearer ${SUPABASE_ANON_KEY}`
+  ) {
+    throw new Error('No valid session. Check your connection and try again.');
+  }
+
+  const response = await fetch(input, init);
+  if (!response.ok && url.includes('/auth/v1/token')) {
+    const refused = response.status === 400 && response.headers.get('Content-Type')?.includes('json');
+    if (!refused) throw new Error(`The sign-in service answered with status ${response.status}`);
+  }
+  return response;
+};
 
 /**
  * Whether Supabase credentials are present.
@@ -41,11 +107,16 @@ export function getSupabaseClient(): SupabaseClient {
       throw new Error('Supabase credentials not configured. Please Check your .env file.');
     }
     
+    // Browsers from before the flag existed: note the account before the client
+    // starts, because starting it can already remove a refused session.
+    if (hasStoredSession()) rememberAccount();
+
     supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
         autoRefreshToken: true,
         persistSession: true,
       },
+      global: { fetch: supabaseFetch },
     });
     
     logger.info('Supabase client initialized');
@@ -58,46 +129,117 @@ export function getSupabaseClient(): SupabaseClient {
 // SESSION
 // =============================================================================
 
+/** How long to wait for a session before offering Retry. auth-js itself keeps trying for about 50 s. */
+const SESSION_TIMEOUT_MS = 10_000;
+
+function sessionTimeout(): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    setTimeout(() => reject(new Error('The sign-in service did not answer in time')), SESSION_TIMEOUT_MS);
+  });
+}
+
 /**
- * Ensure a Supabase session exists, signing in anonymously if not.
+ * Ensure a Supabase session exists, signing in anonymously on a first run.
  *
  * Every RLS policy in database/schema.sql is `auth.uid() = user_id`, so
  * without a session auth.uid() is NULL, reads return zero rows, and writes
  * are rejected. Anonymous sign-in gives each browser a durable user id and
  * lets those policies work unchanged.
  *
- * Requires "Anonymous sign-ins" enabled in Supabase Auth settings.
+ * Signing in replaces the stored session, and with it the only way to reach
+ * the account's data. So it never happens when the session could not be read
+ * or refreshed (`AUTH_ERROR`, worth a retry), and when this browser had an
+ * account whose session is gone or refused (`SESSION_LOST`) it only happens
+ * with `startFresh`.
+ *
+ * Requires "Anonymous sign-ins" enabled in Supabase Auth settings; without it
+ * the error code is `ANONYMOUS_DISABLED`.
  */
-export async function ensureSession(): Promise<Result<string>> {
+export async function ensureSession({ startFresh = false } = {}): Promise<Result<string>> {
   try {
     const client = getSupabaseClient();
 
-    const { data: existing } = await client.auth.getSession();
+    const { data: existing, error: sessionError } = await Promise.race([
+      client.auth.getSession(),
+      sessionTimeout(),
+    ]);
     if (existing.session?.user?.id) {
+      rememberAccount();
       return { success: true, data: existing.session.user.id };
+    }
+    // Only a retryable error leaves the stored session in place.
+    if (sessionError && isAuthRetryableFetchError(sessionError)) throw sessionError;
+    if (!startFresh && (sessionError || hadAccount())) {
+      logger.warn('The saved session is gone', { error: sessionError?.message });
+      return {
+        success: false,
+        error: { code: 'SESSION_LOST', message: sessionError?.message ?? 'No saved sign-in was found' },
+      };
     }
 
     const { data, error } = await client.auth.signInAnonymously();
-    if (error) throw new Error(error.message);
-    if (!data.user?.id) throw new Error('Anonymous sign-in returned no user');
+    if (error) throw error;
+    if (!data.session?.user?.id) throw new Error('Anonymous sign-in returned no session');
 
-    logger.info('Anonymous session established', { userId: data.user.id });
-    return { success: true, data: data.user.id };
+    rememberAccount();
+    logger.info('Anonymous session established', { userId: data.session.user.id });
+    return { success: true, data: data.session.user.id };
   } catch (error) {
     const err = error as Error;
     logger.error('Failed to establish session', { error: err.message });
+    const disabled = isAuthError(error) && error.code === 'anonymous_provider_disabled';
     return {
       success: false,
-      error: { code: 'AUTH_ERROR', message: err.message },
+      error: { code: disabled ? 'ANONYMOUS_DISABLED' : 'AUTH_ERROR', message: err.message },
     };
   }
 }
 
 /**
- * Current user id, or null when signed out. Needed to populate user_id on
- * insert, since the column is NOT NULL and has no database default.
+ * Current user id, or null when signed out. Rejects when there is a session
+ * that can't be refreshed right now. Needed to populate user_id on insert,
+ * since the column is NOT NULL and has no database default.
  */
 export async function getUserId(): Promise<string | null> {
-  const { data } = await getSupabaseClient().auth.getSession();
+  const { data, error } = await getSupabaseClient().auth.getSession();
+  if (error) throw error;
   return data.session?.user?.id ?? null;
+}
+
+/** True while clearLocalAccount() ends the session, which is not a loss. */
+let endingSession = false;
+
+/**
+ * Follow the session after start-up, including changes made in other tabs.
+ * Calls back with the user id whenever there is a session (the same id on
+ * every token refresh), and with null when the session was lost: refused by
+ * the server, or ended in another tab.
+ */
+export function onSessionChange(callback: (userId: string | null) => void): () => void {
+  const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
+    if (session) callback(session.user.id);
+    else if (event === 'SIGNED_OUT' && !endingSession) callback(null);
+  });
+  return () => data.subscription.unsubscribe();
+}
+
+/**
+ * Remove what this app keeps in the browser: Cache Storage, its local storage
+ * keys and the session. The next load is then a first run. Rejects if any part
+ * fails; the session goes last, so calling it again picks up what is left.
+ */
+export async function clearLocalAccount(): Promise<void> {
+  if (typeof caches !== 'undefined') {
+    for (const name of await caches.keys()) await caches.delete(name);
+  }
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(APP_KEY_PREFIX)) localStorage.removeItem(key);
+  }
+
+  endingSession = true;
+  const { error } = await getSupabaseClient().auth.signOut({ scope: 'local' });
+  if (error) {
+    endingSession = false;
+    throw error;
+  }
 }
