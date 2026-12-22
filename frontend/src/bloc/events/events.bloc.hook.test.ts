@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventsSDK } from '@/services/eventsSDK';
 import { useEvents } from './events.bloc';
+import type { EventWithContact } from '@/types';
 
 vi.mock('@/services/eventsSDK', () => ({
   EventsSDK: { getEvents: vi.fn(), createEvent: vi.fn(), deleteEvent: vi.fn() },
@@ -14,6 +15,30 @@ async function renderLoaded() {
   await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
   return hook;
 }
+
+describe('useEvents() when a refetch fails', () => {
+  const birthday = { id: 'e1_2026', seriesId: 'e1' } as EventWithContact;
+
+  it('keeps the list, and keeps the error until a refetch succeeds', async () => {
+    vi.mocked(EventsSDK.getEvents).mockResolvedValue({ success: true, data: [birthday], error: null });
+    const { result } = await renderLoaded();
+
+    vi.mocked(EventsSDK.getEvents).mockResolvedValue({ success: false, data: null, error: new Error('offline') });
+    await act(async () => { await result.current.refetch(); });
+    expect(result.current).toMatchObject({ events: [birthday], error: 'offline', isLoading: false });
+
+    // While a retry is in flight the last known state still stands.
+    let finish: () => void = () => {};
+    vi.mocked(EventsSDK.getEvents).mockReturnValue(new Promise(resolve => {
+      finish = () => resolve({ success: true, data: [], error: null });
+    }));
+    act(() => { void result.current.refetch(); });
+    expect(result.current).toMatchObject({ events: [birthday], error: 'offline', isLoading: false });
+
+    await act(async () => { finish(); });
+    expect(result.current).toMatchObject({ events: [], error: null, isLoading: false });
+  });
+});
 
 describe('useEvents().deleteEvent', () => {
   beforeEach(() => {

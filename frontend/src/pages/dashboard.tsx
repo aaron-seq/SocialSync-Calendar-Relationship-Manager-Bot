@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { OrbitView } from '@/components/orbit-view/orbit-view';
 import { GlassCard } from '@/components/ui/glass-card';
+import { LoadError } from '@/components/ui/load-error';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useContacts, countCriticalContacts, calculateAverageHealth } from '@/bloc/contacts/contacts.bloc';
@@ -22,6 +23,8 @@ import { useDrafts } from '@/bloc/messages/messages.bloc';
 import { useInteractions } from '@/bloc/interactions/interactions.bloc';
 import { ReachOutCard } from '@/components/contacts/reach-out-card';
 import { selectReachOut } from '@/utils/cadence';
+import { turningAge } from '@/utils/date-logic';
+import { parseISO } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   AlertTriangle, 
@@ -41,10 +44,10 @@ import type { Contact } from '@/types';
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const { contacts, isLoading: contactsLoading, refetch: refetchContacts } = useContacts();
+  const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts();
   const interactions = useInteractions(null, { onChange: refetchContacts });
-  const { events, isLoading: eventsLoading } = useEvents();
-  const { drafts, isGenerating, generateDraft } = useDrafts();
+  const { events, isLoading: eventsLoading, error: eventsError, refetch: refetchEvents } = useEvents();
+  const { drafts, isGenerating, error: draftsError, refetch: refetchDrafts, generateDraft } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
@@ -57,17 +60,16 @@ export function Dashboard() {
       return;
     }
     
-    const draft = await generateDraft(generateContactId);
-    
-    if (draft) {
+    try {
+      const draft = await generateDraft(generateContactId);
       setShowGenerateModal(false);
       setGenerateContactId('');
       addToast({ 
         type: 'success', 
         message: `Draft created for ${draft.contactName}! View in War Room.` 
       });
-    } else {
-      addToast({ type: 'error', message: 'Failed to generate draft' });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Failed to generate draft' });
     }
   };
   
@@ -97,6 +99,8 @@ export function Dashboard() {
   const criticalContacts = countCriticalContacts(contacts);
   const pendingMessages = drafts.filter(d => d.status === 'WAITING_FOR_REVIEW').length;
   const averageHealth = calculateAverageHealth(contacts);
+  // Nothing is known about contacts, which is not the same as having none.
+  const contactsFailed = Boolean(contactsError) && contacts.length === 0;
   
   const now = new Date();
   const reachOut = selectReachOut(contacts, now);
@@ -200,24 +204,24 @@ export function Dashboard() {
         <StatCard
           icon={Users}
           label="Total Contacts"
-          value={contacts.length}
-          trend={contacts.length > 0 ? `${contacts.length} in network` : 'Add contacts to start'}
+          value={contactsFailed ? '–' : contacts.length}
+          trend={contactsFailed ? 'Could not load' : contacts.length > 0 ? `${contacts.length} in network` : 'Add contacts to start'}
           color="violet"
           onClick={() => navigate('/contacts')}
         />
         <StatCard
           icon={AlertTriangle}
           label="Need Attention"
-          value={criticalContacts}
-          trend={criticalContacts > 0 ? 'Action required' : 'All relationships healthy'}
+          value={contactsFailed ? '–' : criticalContacts}
+          trend={contactsFailed ? 'Could not load' : criticalContacts > 0 ? 'Action required' : 'All relationships healthy'}
           color="rose"
           onClick={() => navigate('/contacts')}
         />
         <StatCard
           icon={MessageSquare}
           label="Pending Review"
-          value={pendingMessages}
-          trend={pendingMessages > 0 ? `${pendingMessages} drafts ready` : 'No pending drafts'}
+          value={draftsError ? '–' : pendingMessages}
+          trend={draftsError ? 'Could not load' : pendingMessages > 0 ? `${pendingMessages} drafts ready` : 'No pending drafts'}
           color="amber"
           onClick={() => navigate('/review')}
         />
@@ -225,10 +229,12 @@ export function Dashboard() {
           icon={TrendingUp}
           label="Avg Health Score"
           value={contacts.length > 0 ? `${averageHealth}%` : 'N/A'}
-          trend={contacts.length > 0 ? 'Across all contacts' : 'Add contacts to track'}
+          trend={contactsFailed ? 'Could not load' : contacts.length > 0 ? 'Across all contacts' : 'Add contacts to track'}
           color="emerald"
         />
       </div>
+      
+      {draftsError && <LoadError what="drafts" error={draftsError} onRetry={refetchDrafts} />}
       
       {/* Quick Actions */}
       {contacts.length > 0 && (
@@ -252,15 +258,18 @@ export function Dashboard() {
           <GlassCard className="p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-xl font-display font-bold text-starlight">Relationship Orbit</h2>
-              <span className="text-sm text-moon-dust">{contacts.length} contacts</span>
+              {!contactsFailed && <span className="text-sm text-moon-dust">{contacts.length} contacts</span>}
             </div>
             
+            {contactsError && (
+              <LoadError what="contacts" error={contactsError} stale={contacts.length > 0} onRetry={refetchContacts} />
+            )}
             {contacts.length > 0 ? (
               <OrbitView 
                 contacts={contacts}
                 onContactClick={(contact) => setSelectedContact(contact as Contact)}
               />
-            ) : (
+            ) : !contactsError && (
               <div className="text-center py-12">
                 <Users className="w-16 h-16 text-moon-dust/30 mx-auto mb-4" />
                 <h3 className="text-lg font-display font-semibold text-starlight mb-2">No contacts yet</h3>
@@ -279,14 +288,16 @@ export function Dashboard() {
         
         {/* Sidebar */}
         <div className="space-y-6">
-          <ReachOutCard
-            items={reachOut.items}
-            total={reachOut.total}
-            now={now}
-            onLog={(contact) => { void handleQuickLog(contact); }}
-            onViewAll={() => navigate('/contacts?due=reach_out')}
-            isLogging={interactions.isLogging}
-          />
+          {!contactsFailed && (
+            <ReachOutCard
+              items={reachOut.items}
+              total={reachOut.total}
+              now={now}
+              onLog={(contact) => { void handleQuickLog(contact); }}
+              onViewAll={() => navigate('/contacts?due=reach_out')}
+              isLogging={interactions.isLogging}
+            />
+          )}
           
           {/* Upcoming Events */}
           <GlassCard className="p-6">
@@ -303,10 +314,14 @@ export function Dashboard() {
               </button>
             </div>
             
+            {eventsError && (
+              <LoadError what="events" error={eventsError} stale={events.length > 0} onRetry={refetchEvents} />
+            )}
             {upcomingEvents.length > 0 ? (
-              <div className="space-y-3">
+              <div className={cn('space-y-3', eventsError && 'mt-3')}>
                 {upcomingEvents.map((event) => {
                   const daysUntil = calculateDaysUntil(event.eventDate);
+                  const age = turningAge(event, parseISO(event.eventDate));
                   return (
                     <motion.div
                       key={event.id}
@@ -324,7 +339,9 @@ export function Dashboard() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-starlight truncate">{event.contactName}</p>
-                        <p className="text-xs text-moon-dust">{event.eventType}</p>
+                        <p className="text-xs text-moon-dust">
+                          {event.eventType}{age !== null && ` · Turns ${age}`}
+                        </p>
                       </div>
                       <span className="text-xs text-neon-violet font-medium">
                         {daysUntil === 0 ? 'Today' : daysUntil === 1 ? '1d' : `${daysUntil}d`}
@@ -333,7 +350,7 @@ export function Dashboard() {
                   );
                 })}
               </div>
-            ) : (
+            ) : !eventsError && (
               <div className="text-center py-6">
                 <Calendar className="w-8 h-8 text-moon-dust/30 mx-auto mb-2" />
                 <p className="text-sm text-moon-dust">No upcoming events</p>

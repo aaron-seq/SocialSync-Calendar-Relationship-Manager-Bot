@@ -1,23 +1,18 @@
 import { motion } from 'framer-motion'
 import { format, isToday, isTomorrow, isValid, parseISO } from 'date-fns'
 import { GlassCard } from '@/components/ui/glass-card'
+import { calculateDaysUntil } from '@/bloc/events/events.bloc'
 import { cn } from '@/lib/utils'
+import { turningAge } from '@/utils/date-logic'
+import type { EventWithContact } from '@/types'
 import { Gift, Heart, Briefcase, GraduationCap, Home, Baby, Star, Calendar as CalendarIcon } from 'lucide-react'
 
-interface Event {
-  id: string
-  contactId: string
-  contactName: string
-  eventType: string
-  eventName?: string
-  eventDate: string
-  significanceLevel: 'LOW' | 'MEDIUM' | 'HIGH'
+interface TimelineProps {
+  events: EventWithContact[]
+  onEventClick?: (event: EventWithContact) => void
 }
 
-interface TimelineProps {
-  events: Event[]
-  onEventClick?: (event: Event) => void
-}
+const relativeDays = new Intl.RelativeTimeFormat('en')
 
 const eventIcons: Record<string, typeof Gift> = {
   BIRTHDAY: Gift,
@@ -44,7 +39,7 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
     if (!acc[day]) acc[day] = []
     acc[day].push(event)
     return acc
-  }, {} as Record<string, Event[]>)
+  }, {} as Record<string, EventWithContact[]>)
   
   // Get sorted dates
   const sortedDates = Object.keys(eventsByDate).sort()
@@ -101,6 +96,8 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
               <div className="ml-20 space-y-3">
                 {eventsByDate[date].map((event, eventIndex) => {
                   const Icon = eventIcons[event.eventType] || CalendarIcon
+                  const daysUntil = calculateDaysUntil(event.eventDate)
+                  const age = turningAge(event, dateObj)
                   
                   return (
                     <motion.div
@@ -131,6 +128,10 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
                             </h4>
                             <p className="text-sm text-moon-dust truncate">
                               {event.eventName || event.eventType}
+                            </p>
+                            <p className="text-xs text-neon-violet font-medium">
+                              {daysUntil === 0 ? 'Today' : relativeDays.format(daysUntil, 'day')}
+                              {age !== null && ` · Turns ${age}`}
                             </p>
                           </div>
                           
