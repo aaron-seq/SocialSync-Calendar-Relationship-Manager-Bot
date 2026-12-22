@@ -55,18 +55,23 @@ function hasStoredSession(): boolean {
   }
 }
 
+/** Longer than a slow phone needs to create the first account. */
+const SIGN_UP_TIMEOUT_MS = 30_000;
+
 /**
- * The fetch every Supabase request goes through. Two answers would otherwise
- * lose data or hide a failure:
+ * The fetch every Supabase request goes through. Without it these would lose
+ * data or hide a failure:
  *
  * - auth-js deletes the stored session after any failed token refresh except a
  *   network error or a 502, 503 or 504. A 500, a rate limit (429), a gateway's
  *   401 or a proxy's HTML page would cost the user their account. Only a 400
  *   with a JSON body is the auth server refusing the token itself; anything
- *   else is thrown, which auth-js treats as a network error: it retries and
- *   keeps the session.
+ *   else without a new token is thrown, which auth-js treats as a network
+ *   error: it retries and keeps the session.
  * - Without a session supabase-js sends the anon key, and row-level security
  *   answers every read with an empty list. Fail those requests instead.
+ * - A sign-up can hang for good. Give it up, so that Retry is offered and a
+ *   late answer cannot replace the account the retry made.
  */
 const supabaseFetch: typeof fetch = async (input, init) => {
   const url = String(input);
@@ -77,10 +82,17 @@ const supabaseFetch: typeof fetch = async (input, init) => {
     throw new Error('No valid session. Check your connection and try again.');
   }
 
+  if (url.includes('/auth/v1/signup')) {
+    const giveUp = new AbortController();
+    setTimeout(() => giveUp.abort(new Error('The sign-in service did not answer in time')), SIGN_UP_TIMEOUT_MS);
+    return fetch(input, { ...init, signal: giveUp.signal });
+  }
+
   const response = await fetch(input, init);
-  if (!response.ok && url.includes('/auth/v1/token')) {
+  if (url.includes('/auth/v1/token')) {
     const refused = response.status === 400 && response.headers.get('Content-Type')?.includes('json');
-    if (!refused) throw new Error(`The sign-in service answered with status ${response.status}`);
+    const renewed = response.ok && (await response.clone().json().catch(() => null))?.access_token;
+    if (!refused && !renewed) throw new Error(`The sign-in service answered with status ${response.status}`);
   }
   return response;
 };
@@ -139,6 +151,14 @@ function sessionTimeout(): Promise<never> {
 }
 
 /**
+ * Run `task` in one tab at a time. Browsers without Web Locks (or a page not
+ * served over HTTPS) just run it.
+ */
+function oneTabAtATime<T>(task: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request('socialsync:sign-up', task) : task();
+}
+
+/**
  * Ensure a Supabase session exists, signing in anonymously on a first run.
  *
  * Every RLS policy in database/schema.sql is `auth.uid() = user_id`, so
@@ -169,7 +189,7 @@ export async function ensureSession({ startFresh = false } = {}): Promise<Result
     }
     // Only a retryable error leaves the stored session in place.
     if (sessionError && isAuthRetryableFetchError(sessionError)) throw sessionError;
-    if (!startFresh && (sessionError || hadAccount())) {
+    if (!startFresh && (sessionError || hadAccount() || hasStoredSession())) {
       logger.warn('The saved session is gone', { error: sessionError?.message });
       return {
         success: false,
@@ -177,13 +197,22 @@ export async function ensureSession({ startFresh = false } = {}): Promise<Result
       };
     }
 
-    const { data, error } = await client.auth.signInAnonymously();
-    if (error) throw error;
-    if (!data.session?.user?.id) throw new Error('Anonymous sign-in returned no session');
+    // Another tab may be signing up too. The later answer would replace the
+    // earlier account and what was already saved in it, so wait and look again.
+    const userId = await oneTabAtATime(async () => {
+      const { data: other, error: readError } = await client.auth.getSession();
+      if (readError) throw readError;
+      if (other.session?.user?.id) return other.session.user.id;
+
+      const { data, error } = await client.auth.signInAnonymously();
+      if (error) throw error;
+      if (!data.session?.user?.id) throw new Error('Anonymous sign-in returned no session');
+      logger.info('Anonymous session established', { userId: data.session.user.id });
+      return data.session.user.id;
+    });
 
     rememberAccount();
-    logger.info('Anonymous session established', { userId: data.session.user.id });
-    return { success: true, data: data.session.user.id };
+    return { success: true, data: userId };
   } catch (error) {
     const err = error as Error;
     logger.error('Failed to establish session', { error: err.message });

@@ -267,6 +267,7 @@ declare
   t0 constant timestamptz := now();              -- constant within this block
   call_date constant timestamptz := t0 - interval '40 days';
   manual constant timestamptz := t0 - interval '30 days';  -- a date with no log behind it
+  other_status text;
 begin
   update interaction_logs set interaction_date = call_date;
   insert into interaction_logs (contact_id, interaction_type, interaction_date)
@@ -277,6 +278,11 @@ begin
   perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
   perform pg_temp.expect_state('refused while waiting for review', 'WAITING_FOR_REVIEW', 1, manual);
   perform pg_temp.expect_error(format('select mark_draft_sent(%L)', gen_random_uuid()), 'Draft is unavailable%');
+  foreach other_status in array array['PENDING_GENERATION', 'CANCELLED', 'FAILED'] loop
+    update message_queue set status = other_status where id = d1;
+    perform pg_temp.expect_error(mark, 'Draft is unavailable or not approved%');
+    perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
+  end loop;
 
   update message_queue set status = 'APPROVED_WAITING', platform_used = 'SMS' where id in (d1, d2);
   execute mark;
@@ -379,6 +385,12 @@ end $$;
 reset role;
 select pg_temp.expect_only_a_can($$select mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
   'Draft is unavailable%') \g /dev/null
+-- Still hidden from user B now that A has a sent draft and a last-contact date:
+-- a policy that opens up only some rows would pass the first check above.
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false) \g /dev/null
+select pg_temp.expect_none('user B, after a mark,') \g /dev/null
+reset role;
 select pg_temp.expect_only_a_can($$select undo_mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
   'Draft is unavailable%') \g /dev/null
 

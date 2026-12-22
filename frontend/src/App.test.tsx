@@ -103,7 +103,11 @@ describe('sign-in failures', () => {
     expect(screen.queryByRole('button', { name: /start fresh/i })).not.toBeInTheDocument();
   });
 
-  it('otherwise says the service could not be reached, and retries', async () => {
+  // auth-js can stay stuck after a failed start (a lock another tab held), so
+  // only a new page load is sure to try again.
+  it('otherwise says the service could not be reached, and Retry reloads the page', async () => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
     vi.mocked(ensureSession).mockResolvedValue(failed('AUTH_ERROR', 'Failed to fetch'));
     await renderApp();
     expect(screen.getByText(/sign-in service could not be reached/i)).toBeInTheDocument();
@@ -111,8 +115,8 @@ describe('sign-in failures', () => {
     expect(screen.queryByText('Anonymous sign-ins')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /start fresh/i })).not.toBeInTheDocument();
 
-    vi.mocked(ensureSession).mockResolvedValue(ok('user-1'));
     await click(/^retry$/i);
-    expect(screen.getByLabelText('Name')).toBeInTheDocument();
+    expect(reload).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 });

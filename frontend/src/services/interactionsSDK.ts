@@ -152,7 +152,13 @@ export class InteractionsSDK {
           try {
             await this.advanceLastInteraction(input.contactId);
           } catch (syncError) {
-            // Keep the log and the contact consistent: drop the log we just added.
+            // Keep the log and the contact consistent. The update may have gone
+            // through with only its answer lost, so put the date back...
+            if (log.previousLastInteractionDate !== undefined) {
+              await this.replaceLastInteraction(input.contactId, log.interactionDate, log.previousLastInteractionDate)
+                .catch((err: Error) => telemetry.trackError(err, 'InteractionsSDK.log.restoreDate'));
+            }
+            // ...and drop the log we just added.
             const { error: rollbackError } = await this.client.from('interaction_logs').delete().eq('id', log.id);
             if (rollbackError) {
               // The log is still there. Say so, so nobody logs the same contact twice.

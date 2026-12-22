@@ -532,6 +532,19 @@ describe('InteractionsSDK log then undo', () => {
     expect(contactDate).toBeNull();
   });
 
+  it('puts the date back when the update went through but its answer was lost', async () => {
+    const base = respond;
+    let updates = 0;
+    respond = q => {
+      const result = base(q);
+      return q.table === 'contacts' && has(q, 'update') && ++updates === 1 ? { data: null, error: new Error('connection reset') } : result;
+    };
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    expect(result.success).toBe(false);
+    expect(logs).toEqual([]);
+    expect(contactDate).toBe(PRIOR);
+  });
+
   it('does not read the contact for a NOTE', async () => {
     const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'NOTE', summary: 'Likes jazz' });
     expect(result.data?.previousLastInteractionDate).toBeUndefined();
