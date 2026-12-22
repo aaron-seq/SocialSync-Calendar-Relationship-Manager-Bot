@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { GlassCard } from '@/components/ui/glass-card'
 import { cn, getAutomationPolicyStyle } from '@/lib/utils'
-import { Check, Edit3, X, Image } from 'lucide-react'
+import { Check, CheckCheck, Edit3, X, Image } from 'lucide-react'
 import { AiRationaleCard } from '@/components/ui/ai-rationale-card'
 
 interface DraftCardProps {
@@ -22,6 +22,8 @@ interface DraftCardProps {
   onApprove?: () => void
   onEdit?: () => void
   onReject?: () => void
+  /** The user sent the approved message themselves. */
+  onMarkSent?: () => void
   onClick?: () => void
 }
 
@@ -41,6 +43,7 @@ export function DraftCard({
   onApprove,
   onEdit,
   onReject,
+  onMarkSent,
   onClick,
 }: DraftCardProps) {
   const policyStyle = getAutomationPolicyStyle(
@@ -138,6 +141,20 @@ export function DraftCard({
               >
                 <Check className="w-4 h-4" />
                 Approve
+              </motion.button>
+            )}
+
+            {status === 'APPROVED_WAITING' && (
+              <motion.button
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                onClick={(e) => { e.stopPropagation(); onMarkSent?.() }}
+                disabled={isBusy}
+                title="Records that you sent this message yourself and logs the contact"
+                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-cyber-emerald/20 text-cyber-emerald font-medium transition-all hover:bg-cyber-emerald/30 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <CheckCheck className="w-4 h-4" />
+                Mark as sent
               </motion.button>
             )}
             

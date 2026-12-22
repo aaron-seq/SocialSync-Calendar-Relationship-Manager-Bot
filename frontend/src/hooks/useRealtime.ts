@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { getSupabaseClient, isSupabaseConfigured } from '@/services/supabase.service';
 import { logger } from '@/lib/logger';
 
@@ -12,7 +12,6 @@ interface UseRealtimeOptions {
   onInsert?: (payload: any) => void;
   onUpdate?: (payload: any) => void;
   onDelete?: (payload: any) => void;
-  ontest?: (payload: any) => void; // Catch-all
 }
 
 /**
@@ -27,13 +26,23 @@ export function useRealtime({
   onUpdate,
   onDelete,
 }: UseRealtimeOptions) {
+  // Callers pass inline callbacks. Reading them through a ref keeps one
+  // subscription per mount instead of one per render.
+  const callbacks = useRef({ onInsert, onUpdate, onDelete });
+  useLayoutEffect(() => {
+    callbacks.current = { onInsert, onUpdate, onDelete };
+  });
+
+  // The client hands out one channel per topic, so a shared topic would let one
+  // hook's unmount close the channel for the others.
+  const channelId = `${channelName || `public:${table}`}:${useId()}`;
+
   useEffect(() => {
     // Without credentials getSupabaseClient() throws, and a throw in an
     // effect unmounts the entire app. Skip realtime instead.
     if (!isSupabaseConfigured()) return;
 
     const client = getSupabaseClient();
-    const channelId = channelName || `public:${table}`;
     
     // Create channel
     const channel = client
@@ -47,17 +56,17 @@ export function useRealtime({
           filter,
         },
         (payload: any) => {
-          logger.debug(`Realtime event on ${table}:`, payload);
+          logger.debug(`Realtime ${payload.eventType} on ${table}`);
           
           switch (payload.eventType) {
             case 'INSERT':
-              onInsert?.(payload.new);
+              callbacks.current.onInsert?.(payload.new);
               break;
             case 'UPDATE':
-              onUpdate?.(payload.new);
+              callbacks.current.onUpdate?.(payload.new);
               break;
             case 'DELETE':
-              onDelete?.(payload.old);
+              callbacks.current.onDelete?.(payload.old);
               break;
           }
         }
@@ -65,6 +74,8 @@ export function useRealtime({
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           logger.debug(`Subscribed to realtime channel: ${channelId}`);
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          logger.warn('Realtime subscription failed', { table, status });
         }
       });
 
@@ -73,5 +84,5 @@ export function useRealtime({
       logger.debug(`Unsubscribing from channel: ${channelId}`);
       client.removeChannel(channel);
     };
-  }, [table, channelName, event, filter, onInsert, onUpdate, onDelete]);
+  }, [table, channelId, event, filter]);
 }

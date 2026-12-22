@@ -1,21 +1,6 @@
-# Claims, gaps and landscape
+# Landscape research
 
-The baseline for this audit is draft [PR #9](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/9) at `331735d`. Rows distinguish observed fixture behavior, code review, published CI, and live claims awaiting validation.
-
-| ID | Claim or gap | Evidence and disposition |
-| --- | --- | --- |
-| CLM-01 | Contacts are stored in Supabase | SDK path inspected. Deferred POST and optional-field clearing fail with mocked HTTP. Persistence in a disposable project remains open. [#12](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/12) · [#7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7) |
-| CLM-02 | Upcoming recurring occasions appear on the calendar | Reproduced omitted long-running weekly events, an omitted final occurrence, monthly drift, and a date-only shift in Los Angeles. [#8](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/8) |
-| CLM-03 / GAP-01 | Browser reminders run in the open app | Loaded events reached the error boundary without the Notification API. An eligible reminder worked in the granted fixture. [#10](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/10) |
-| CLM-04 | Draft review and approval | The previous [route integration test](../../frontend/src/pages/review-queue.integration.test.tsx) covers approve, edit and cancel with simulated HTTP. Review and live persistence remain open. [#4](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/4) · [#7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7) |
-| CLM-05 | Groq generation with a template fallback | Code and mocked tests support both paths. Public hosting with Groq needs server-side key handling. [#5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5) |
-| CLM-06 | The CI checks run on the delivery branch | Prior PR checks passed. Its coverage upload lacked an input report. [Prior run](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/actions/runs/41802253473) · [#6](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/6) |
-| GAP-02 | Calendar deletion reports success when only reads run | Verified with real Calendar, event hook and SDK using HTTP fixtures. The event remains visible. [#11](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/11) |
-| GAP-03 | Failed forms close and cleared optional fields stay set | Verified with delayed and rejected submissions and observed PATCH fields. [#12](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/12) |
-
-The current API guide and frontend architecture describe the supported paths. Calendar filtering, recurring reminder deduplication, and handling of empty versus failed loads were code review leads outside this milestone. [#11](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/11)
-
-## Landscape evidence
+How comparable tools handle the jobs SocialSync covers. Known gaps in SocialSync itself are [open issues](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues), ordered in [ROADMAP.md](../../ROADMAP.md).
 
 Reviewed by the research and evidence agents on November 5, 2026. The matrix compares documented behavior. Only SocialSync was exercised locally.
 

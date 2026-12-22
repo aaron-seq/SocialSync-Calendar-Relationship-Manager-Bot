@@ -1,4 +1,4 @@
-import type { EventWithContact, EventWithContactRow } from '@/types';
+import type { Event, EventWithContact, EventWithContactRow } from '@/types';
 import {
   addMonths,
   addWeeks,
@@ -70,6 +70,17 @@ export function expandRecurringEvents(
   }
 
   return instances.sort((a, b) => parseISO(a.eventDate).getTime() - parseISO(b.eventDate).getTime());
+}
+
+/**
+ * Age a person turns at a birthday occurrence on the date `on`. Null for other
+ * event types, and when the birth year is unknown (null or 0) or not before `on`.
+ */
+export function turningAge(event: Pick<Event, 'eventType' | 'originalYear'>, on: Date): number | null {
+  const birthYear = event.originalYear ?? 0;
+  if (event.eventType !== 'BIRTHDAY' || birthYear <= 0) return null;
+  const age = on.getFullYear() - birthYear;
+  return age > 0 ? age : null;
 }
 
 /** Formats a date-only value or ISO timestamp in the local calendar. */

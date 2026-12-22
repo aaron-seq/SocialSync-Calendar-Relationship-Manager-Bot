@@ -78,7 +78,8 @@ export function Modal({
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              // No clicks while it fades out: Delete must not work after Cancel.
+              exit={{ opacity: 0, scale: 0.95, y: 20, pointerEvents: 'none' }}
               transition={{ duration: 0.2 }}
               className={cn(
                 'w-full rounded-2xl glass-card p-6',

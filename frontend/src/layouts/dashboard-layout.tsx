@@ -7,6 +7,7 @@ import {
   Users,
   Settings,
   Sparkles,
+  User,
 } from 'lucide-react'
 import { useContacts } from '@/bloc/contacts/contacts.bloc'
 import { useMessages } from '@/bloc/messages/messages.bloc'
@@ -22,12 +23,24 @@ const navItems = [
 import { AnimatedBackground } from '@/components/ui/animated-background'
 
 export function DashboardLayout() {
-  const { contacts } = useContacts()
-  const { drafts } = useMessages()
+  const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts()
+  const { drafts, isLoading: draftsLoading, error: draftsError, refetch: refetchDrafts } = useMessages()
 
   const criticalContacts = contacts.filter(c => c.healthScore < 40)
   const pendingDrafts = drafts.filter(d => d.status === 'WAITING_FOR_REVIEW')
   const attentionCount = criticalContacts.length + pendingDrafts.length
+
+  const retryLoad = () => {
+    refetchContacts()
+    refetchDrafts()
+  }
+
+  const loadFailed = Boolean(contactsError || draftsError)
+  const isLoading = contactsLoading || draftsLoading
+  let summary = 'Everything looks healthy today'
+  if (loadFailed) summary = 'Could not load your latest data.'
+  else if (attentionCount > 0) summary = `${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention today`
+  else if (isLoading) summary = 'Loading…'
 
   return (
     <div className="flex min-h-screen relative overflow-hidden bg-void-black">
@@ -50,6 +63,7 @@ export function DashboardLayout() {
             <NavLink
               key={item.path}
               to={item.path}
+              aria-label={item.label}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300
                 ${isActive 
@@ -68,6 +82,7 @@ export function DashboardLayout() {
         <div className="border-t border-white/5 pt-4 mt-4">
           <NavLink
             to="/settings"
+            aria-label="Settings"
             className="flex items-center gap-3 px-3 py-3 rounded-xl text-moon-dust hover:text-starlight hover:bg-white/5 transition-all duration-300"
           >
             <Settings className="w-5 h-5" />
@@ -82,12 +97,15 @@ export function DashboardLayout() {
         <header className="sticky-glass h-16 px-6 flex items-center justify-between border-b border-white/5">
           <div>
             <h1 className="text-lg font-display font-semibold text-starlight">
-              Welcome back, Aaron
+              Welcome back
             </h1>
             <p className="text-sm text-moon-dust">
-              {attentionCount === 0
-                ? 'Everything looks healthy today'
-                : `${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention today`}
+              {summary}
+              {(contactsError || draftsError) && (
+                <button type="button" onClick={retryLoad} className="ml-2 text-neon-violet hover:text-starlight transition-colors">
+                  Retry
+                </button>
+              )}
             </p>
           </div>
 
@@ -95,11 +113,13 @@ export function DashboardLayout() {
             <NotificationBell
               criticalContacts={criticalContacts}
               pendingDrafts={pendingDrafts}
+              loadFailed={loadFailed}
+              isLoading={isLoading}
             />
 
             {/* Avatar */}
             <div className="w-9 h-9 rounded-xl bg-gradient-neon flex items-center justify-center">
-              <span className="text-sm font-bold text-white">A</span>
+              <User className="w-5 h-5 text-white" aria-hidden="true" />
             </div>
           </div>
         </header>

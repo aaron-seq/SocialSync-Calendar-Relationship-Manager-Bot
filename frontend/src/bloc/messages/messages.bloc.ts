@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { MessagesSDK } from '@/services/messagesSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useReloadTogether } from '@/hooks/useReloadTogether';
 import type { DraftWithContext, MessageStatus } from '@/types';
 
 // =============================================================================
@@ -40,10 +41,16 @@ export function useMessages() {
     error: null,
   });
 
+  // As in the contacts bloc: after the first load a refetch keeps the page on screen
+  // (with its Undo toast), even when the queue is empty.
+  const hasLoadedRef = useRef(false);
+
   const fetchDrafts = useCallback(async () => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    // The last error stays until the new result is in.
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
     
     const result = await MessagesSDK.getPendingDrafts();
+    hasLoadedRef.current = true;
 
     if (result.success) {
       setState({
@@ -54,15 +61,18 @@ export function useMessages() {
       });
       telemetry.track('drafts.loaded', { count: result.data.length });
     } else {
-      setState({
-        drafts: [],
+      // Keep what is on screen: an empty queue would read as nothing to review.
+      setState(prev => ({
+        drafts: prev.drafts,
         isLoading: false,
         isGenerating: false,
         error: result.error.message,
-      });
+      }));
       logger.error('Failed to load drafts', { error: result.error });
     }
   }, []);
+
+  useReloadTogether('drafts', state.error !== null, fetchDrafts);
 
   // Subscribe to real-time changes
   useRealtime({
@@ -82,8 +92,9 @@ export function useMessages() {
     fetchDrafts();
   }, [fetchDrafts]);
 
-  const approveDraft = useCallback(async (id: string) => {
-    const result = await MessagesSDK.approveDraft(id);
+  /** Takes the draft as shown, so text changed elsewhere since is not approved. */
+  const approveDraft = useCallback(async ({ id, updatedAt }: Pick<DraftWithContext, 'id' | 'updatedAt'>) => {
+    const result = await MessagesSDK.approveDraft(id, updatedAt);
     if (result.success) {
       // Optimistic update
       setState(prev => ({
@@ -109,15 +120,16 @@ export function useMessages() {
         drafts: prev.drafts.map(d => 
           d.id === id ? {
             ...d, generatedContent: trimmedContent, editedContent: trimmedContent,
-            userEdited: true, status: 'WAITING_FOR_REVIEW',
+            userEdited: true, status: 'WAITING_FOR_REVIEW', updatedAt: result.data.updatedAt,
           } : d
         )
       }));
       return true;
     } else {
+      fetchDrafts();
       throw result.error;
     }
-  }, []);
+  }, [fetchDrafts]);
 
   const rejectDraft = useCallback(async (id: string) => {
     const result = await MessagesSDK.rejectDraft(id);
@@ -128,9 +140,33 @@ export function useMessages() {
       }));
       return true;
     } else {
+      fetchDrafts();
       throw result.error;
     }
-  }, []);
+  }, [fetchDrafts]);
+
+  // The contact changes too; contact lists refetch through their own realtime channel.
+  const markSent = useCallback(async (id: string) => {
+    const result = await MessagesSDK.markSent(id);
+    if (result.success) {
+      setState(prev => ({
+        ...prev,
+        drafts: prev.drafts.filter(d => d.id !== id)
+      }));
+      return true;
+    } else {
+      fetchDrafts();
+      throw result.error;
+    }
+  }, [fetchDrafts]);
+
+  const undoMarkSent = useCallback(async (id: string) => {
+    const result = await MessagesSDK.undoMarkSent(id);
+    // Either way the queue is reloaded: on success the draft is back in it.
+    fetchDrafts();
+    if (!result.success) throw result.error;
+    return true;
+  }, [fetchDrafts]);
 
   const generateDraft = useCallback(async (contactId: string) => {
     setState(prev => ({ ...prev, isGenerating: true }));
@@ -164,6 +200,8 @@ export function useMessages() {
     approveDraft,
     updateDraft,
     rejectDraft,
+    markSent,
+    undoMarkSent,
     generateDraft
   };
 }

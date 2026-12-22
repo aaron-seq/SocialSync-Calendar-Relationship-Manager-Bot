@@ -12,39 +12,51 @@
 
 import { useState } from 'react';
 import { motion } from 'framer-motion';
+import { EventFilterMenu, DEFAULT_EVENT_FILTERS } from '@/components/calendar/event-filter-menu';
 import { Timeline } from '@/components/calendar/timeline';
 import { GlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ui/load-error';
 import { EventForm } from '@/components/forms/event-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { useEvents, calculateDaysUntil, countByEventType } from '@/bloc/events/events.bloc';
 import { formatEventDate } from '@/utils/date-logic';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
-import { Calendar as CalendarIcon, Plus, Filter } from 'lucide-react';
+import { Calendar as CalendarIcon, Plus } from 'lucide-react';
 import type { Event, EventWithContact } from '@/types';
 
 export function Calendar() {
-  const { events, isLoading: eventsLoading, addEvent, deleteEvent } = useEvents();
-  const { contacts, isLoading: contactsLoading } = useContacts();
+  const { events, isLoading: eventsLoading, error: eventsError, refetch: refetchEvents, addEvent, deleteEvent } = useEvents();
+  const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts();
   const { toasts, addToast, dismissToast } = useToasts();
   
   const [selectedEvent, setSelectedEvent] = useState<EventWithContact | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [filters, setFilters] = useState(DEFAULT_EVENT_FILTERS);
   // Occurrence id whose delete is awaiting confirmation; resets when another event is picked.
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   
   const isLoading = eventsLoading || contactsLoading;
 
-  // A refetch can drop the selected event (deleted elsewhere, or a delete that
-  // found no row). Close its details and any pending delete confirmation.
-  if (selectedEvent && !eventsLoading && !events.some(e => e.id === selectedEvent.id)) {
+  const visibleEvents = events.filter(e =>
+    (filters.eventType === 'ALL' || e.eventType === filters.eventType) &&
+    (!filters.highOnly || e.significanceLevel === 'HIGH')
+  );
+
+  // The selected event can leave the list (deleted elsewhere, a delete that
+  // found no row, or the filter). Close its details and any pending delete
+  // confirmation.
+  if (selectedEvent && !eventsLoading && !visibleEvents.some(e => e.id === selectedEvent.id)) {
     setSelectedEvent(null);
     setConfirmDeleteId(null);
   }
 
+  // Nothing is known about events, which is not the same as having none.
+  const eventsFailed = Boolean(eventsError) && events.length === 0;
+
   // Calculate stats
-  const upcomingEvents = events.filter(e => calculateDaysUntil(e.eventDate) >= 0);
+  const upcomingEvents = visibleEvents.filter(e => calculateDaysUntil(e.eventDate) >= 0);
   const eventTypeCounts = countByEventType(upcomingEvents);
   const birthdayCount = eventTypeCounts['BIRTHDAY'] || 0;
   const highSignificanceCount = upcomingEvents.filter(e => e.significanceLevel === 'HIGH').length;
@@ -79,12 +91,6 @@ export function Calendar() {
     }
   };
   
-  const handleGenerateDraft = () => {
-    if (selectedEvent) {
-      addToast({ type: 'info', message: 'Draft generation coming soon!' });
-    }
-  };
-  
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -108,10 +114,7 @@ export function Calendar() {
         </div>
         
         <div className="flex gap-2">
-          <button className="btn-neon flex items-center gap-2">
-            <Filter className="w-4 h-4" />
-            Filter
-          </button>
+          <EventFilterMenu filters={filters} onChange={setFilters} />
           <button 
             className="btn-neon-solid flex items-center gap-2"
             onClick={handleAddEvent}
@@ -123,7 +126,9 @@ export function Calendar() {
         </div>
       </div>
       
-      {contacts.length === 0 && (
+      {contactsError ? (
+        <LoadError what="contacts" error={contactsError} stale={contacts.length > 0} onRetry={refetchContacts} />
+      ) : contacts.length === 0 && (
         <GlassCard className="p-4 border-solar-amber/30">
           <p className="text-sm text-solar-amber">
             Add contacts first before creating events
@@ -135,17 +140,27 @@ export function Calendar() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Timeline - 2 columns */}
         <div className="lg:col-span-2">
-          <GlassCard className="p-6">
-            {events.length > 0 ? (
+          <GlassCard className="p-6 space-y-6">
+            {eventsError && (
+              <LoadError what="events" error={eventsError} stale={events.length > 0} onRetry={refetchEvents} />
+            )}
+            {visibleEvents.length > 0 ? (
               <Timeline 
-                events={events}
-                onEventClick={(event) => setSelectedEvent(event as EventWithContact)}
+                events={visibleEvents}
+                onEventClick={setSelectedEvent}
               />
-            ) : (
+            ) : events.length > 0 ? (
+              <EmptyState
+                icon={CalendarIcon}
+                title="No events match these filters"
+                description="Choose another event type, or clear the filters to see every event"
+                action={{ label: 'Clear filters', onClick: () => setFilters(DEFAULT_EVENT_FILTERS) }}
+              />
+            ) : !eventsError && (
               <EmptyState
                 icon={CalendarIcon}
                 title="No events yet"
-                description={contacts.length > 0 
+                description={contacts.length > 0 || contactsError
                   ? "Add events to track birthdays, anniversaries, and more"
                   : "Add contacts first, then create events for them"
                 }
@@ -162,22 +177,22 @@ export function Calendar() {
         <div className="space-y-4">
           {/* Quick Stats */}
           <GlassCard className="p-5">
-            <h3 className="font-medium text-starlight mb-4">This Month</h3>
+            <h3 className="font-medium text-starlight mb-4">Upcoming</h3>
             <div className="space-y-3">
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">Total Events</span>
-                <span className="text-sm font-medium text-starlight">{upcomingEvents.length}</span>
+                <span className="text-sm font-medium text-starlight">{eventsFailed ? '–' : upcomingEvents.length}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">Birthdays</span>
                 <span className="text-sm font-medium text-solar-amber">
-                  {birthdayCount}
+                  {eventsFailed ? '–' : birthdayCount}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-sm text-moon-dust">High Significance</span>
                 <span className="text-sm font-medium text-toxic-rose">
-                  {highSignificanceCount}
+                  {eventsFailed ? '–' : highSignificanceCount}
                 </span>
               </div>
             </div>
@@ -221,12 +236,6 @@ export function Calendar() {
                 </div>
                 
                 <div className="mt-4 space-y-2">
-                  <button 
-                    className="w-full btn-neon-solid"
-                    onClick={handleGenerateDraft}
-                  >
-                    Generate Draft
-                  </button>
                   {confirmDeleteId === selectedEvent.id ? (
                     <div className="space-y-2">
                       <p className="text-xs text-toxic-rose">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Routes, Route } from 'react-router-dom'
 import { DashboardLayout } from './layouts/dashboard-layout'
 import { Dashboard } from './pages/dashboard'
@@ -8,10 +8,11 @@ import { Contacts } from './pages/contacts'
 import { Settings } from './pages/settings'
 import { NotFound } from './pages/not-found'
 import { GlassCard } from '@/components/ui/glass-card'
-import { isSupabaseConfigured, ensureSession } from '@/services/supabase.service'
+import { isSupabaseConfigured, ensureSession, onSessionChange } from '@/services/supabase.service'
 import { isLLMConfigured } from '@/services/llm.service'
 import { useReminders } from '@/hooks/useReminders'
 import { Database } from 'lucide-react'
+import type { ApiError } from '@/types'
 
 /**
  * Shown instead of the app when Supabase credentials are missing.
@@ -57,29 +58,100 @@ VITE_GROQ_API_KEY=gsk_...        # optional`}
   )
 }
 
-/** Blocks rendering until an auth session exists, so blocs don't query as anon. */
+type SessionState =
+  | { status: 'pending' }
+  | { status: 'ready'; userId: string }
+  | { status: 'failed'; error: ApiError }
+
+/**
+ * Blocks rendering until an auth session exists, so blocs don't query as anon,
+ * and follows the session afterwards: without one every read comes back empty,
+ * which would look like an account with no data.
+ */
 function useSession() {
-  const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending')
-  const [error, setError] = useState<string | null>(null)
+  const [session, setSession] = useState<SessionState>({ status: 'pending' })
+
+  const connect = useCallback(async (startFresh = false) => {
+    setSession({ status: 'pending' })
+    const result = await ensureSession({ startFresh })
+    setSession(result.success
+      ? { status: 'ready', userId: result.data }
+      : { status: 'failed', error: result.error })
+  }, [])
 
   useEffect(() => {
     if (!isSupabaseConfigured()) return
-    let cancelled = false
-
-    ensureSession().then(result => {
-      if (cancelled) return
-      if (result.success) {
-        setStatus('ready')
-      } else {
-        setError(result.error.message)
-        setStatus('failed')
-      }
+    connect()
+    return onSessionChange(userId => {
+      setSession(userId
+        ? { status: 'ready', userId }
+        : { status: 'failed', error: { code: 'SESSION_LOST', message: 'The saved sign-in was removed' } })
     })
+  }, [connect])
 
-    return () => { cancelled = true }
-  }, [])
+  return { session, connect }
+}
 
-  return { status, error }
+/** Shown instead of the app when there is no session to load data with. */
+function SignInProblem({ error, connect }: { error: ApiError; connect: (startFresh?: boolean) => void }) {
+  const lost = error.code === 'SESSION_LOST'
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-6">
+      <GlassCard className="max-w-lg p-8">
+        <h1 className="text-2xl font-display font-bold text-starlight mb-2">
+          {lost ? 'Your saved sign-in is no longer valid' : 'Could not sign in'}
+        </h1>
+        {lost && (
+          <>
+            <p className="text-moon-dust mb-4">
+              This browser had a SocialSync account, but its saved sign-in is gone or was
+              refused. If you just deleted your data in another tab, this is expected.
+            </p>
+            <p className="text-sm text-moon-dust mb-4">
+              Starting fresh creates a new, empty account. The earlier account&rsquo;s
+              contacts, events and drafts will not be in it.
+            </p>
+          </>
+        )}
+        {error.code === 'ANONYMOUS_DISABLED' && (
+          <>
+            <p className="text-moon-dust mb-4">
+              SocialSync signs you in anonymously so the database&rsquo;s row-level
+              security policies can identify you. That is turned off for this project.
+            </p>
+            <p className="text-sm text-moon-dust mb-4">
+              Enable <strong className="text-starlight">Anonymous sign-ins</strong> under
+              Authentication &rarr; Sign In / Providers in your Supabase dashboard.
+            </p>
+          </>
+        )}
+        {!lost && error.code !== 'ANONYMOUS_DISABLED' && (
+          <p className="text-moon-dust mb-4">
+            The sign-in service could not be reached. Nothing was changed. Check your
+            connection and try again.
+          </p>
+        )}
+        <pre className="p-3 rounded-lg bg-void-slate/60 text-xs font-mono text-toxic-rose overflow-x-auto mb-5">
+          {error.message}
+        </pre>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            // After a failed start (a lock another tab held) auth-js can stay
+            // stuck until the page loads again.
+            onClick={() => (error.code === 'AUTH_ERROR' ? window.location.reload() : connect())}
+            className="btn-neon-solid text-sm"
+          >
+            Retry
+          </button>
+          {lost && (
+            <button type="button" onClick={() => connect(true)} className="btn-neon text-sm">Start fresh</button>
+          )}
+        </div>
+      </GlassCard>
+    </div>
+  )
 }
 
 function AppRoutes() {
@@ -101,11 +173,11 @@ function AppRoutes() {
 }
 
 function App() {
-  const { status, error } = useSession()
+  const { session, connect } = useSession()
 
   if (!isSupabaseConfigured()) return <SetupRequired />
 
-  if (status === 'pending') {
+  if (session.status === 'pending') {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <p className="text-moon-dust animate-pulse">Connecting…</p>
@@ -113,30 +185,11 @@ function App() {
     )
   }
 
-  if (status === 'failed') {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <GlassCard className="max-w-lg p-8">
-          <h1 className="text-2xl font-display font-bold text-starlight mb-2">
-            Could not sign in
-          </h1>
-          <p className="text-moon-dust mb-4">
-            SocialSync signs you in anonymously so the database&rsquo;s row-level
-            security policies can identify you. That failed.
-          </p>
-          <p className="text-sm text-moon-dust mb-4">
-            Enable <strong className="text-starlight">Anonymous sign-ins</strong> under
-            Authentication &rarr; Sign In / Providers in your Supabase dashboard.
-          </p>
-          <pre className="p-3 rounded-lg bg-void-slate/60 text-xs font-mono text-toxic-rose overflow-x-auto">
-            {error}
-          </pre>
-        </GlassCard>
-      </div>
-    )
-  }
+  if (session.status === 'failed') return <SignInProblem error={session.error} connect={connect} />
 
-  return <AppRoutes />
+  // Another tab can switch this browser to another account. The key drops
+  // everything loaded for the previous one; a token refresh keeps the same id.
+  return <AppRoutes key={session.userId} />
 }
 
 export default App

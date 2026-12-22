@@ -17,6 +17,8 @@ Creates a new contact record.
 - **Params**: `fullName`, `intimacyLevel`, etc.
 - **Returns**: `Promise<SDKResponse<Contact>>`
 
+`updateContact(id, updates)` and `deleteContact(id)` change one contact. Deleting also removes its events, drafts and contact logs.
+
 Contact rows no longer log touchpoints; use `InteractionsSDK` below.
 
 ## 1a. InteractionsSDK (`src/services/interactionsSDK.ts`)
@@ -31,15 +33,15 @@ The newest `limit` logs for one contact, newest first.
 
 ### `log({ contactId, interactionType, platform?, summary?, interactionDate? })`
 
-Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact. The update only moves the date forward, so a back-dated log never moves it back. If the contact update fails the new log is deleted again and an error is returned.
+Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact. The update only moves the date forward, so a back-dated log never moves it back. If the contact update fails the new log is deleted again and an error is returned. If that delete fails too, the log stays and the error is an `InteractionNotSyncedError`.
 
-- **Returns**: `Promise<SDKResponse<InteractionLog>>`
+- **Returns**: `Promise<SDKResponse<InteractionLog & { previousLastInteractionDate? }>>`. The extra field is the contact's date from before the log; pass it to `remove` as `restoreTo` to undo.
 
-### `remove(id: string)`
+### `remove(id: string, { restoreTo? })`
 
-Deletes one log (failing unless exactly one row was deleted) and recomputes `last_interaction_date` from the remaining touchpoints, or sets it to null when none are left.
+Updates the contact, then deletes the log, and puts the contact's date back if the delete fails, so a failed removal can be retried. `last_interaction_date` changes only when it came from this log: it is recomputed from the remaining touchpoints and the date "Mark as sent" saved on the log, or set to null when there are none. A date that is later, or that came from anywhere else, is never moved back. `restoreTo` (the date from before the log) makes it an undo: the newer of that date and the remaining touchpoints is restored.
 
-- **Returns**: `Promise<SDKResponse<void>>`
+- **Returns**: `Promise<SDKResponse<{ contactId, interactionDate }>>` for the removed log
 
 ## 2. EventsSDK (`src/services/eventsSDK.ts`)
 
@@ -56,6 +58,10 @@ Creates a new event (one-time or recurring).
 - **Params**:
   - `recurrenceRule`: 'ONCE' | 'YEARLY' | 'MONTHLY' | 'WEEKLY'
   - `reminderDaysBefore`: number[]
+
+### `deleteEvent(id)`
+
+Deletes the stored event, which removes the whole series of a recurring one. Fails when no row was deleted.
 
 ## 3. MessagesSDK (`src/services/messagesSDK.ts`)
 
@@ -74,11 +80,25 @@ The UI currently generates ad-hoc check-ins. Call the SDK with a stored event UU
 
 Fetches all drafts with status `WAITING_FOR_REVIEW` or `APPROVED_WAITING`.
 
-### `approveDraft(draftId)`, `updateDraft(draftId, content)`, `rejectDraft(draftId)`
+### `approveDraft(draftId, updatedAt)`, `updateDraft(draftId, content)`, `rejectDraft(draftId)`
 
-Return `Promise<SDKResponse<void>>`. Approval requires `WAITING_FOR_REVIEW`. Edit/cancel accept review or approved drafts; editing trims nonblank content and resets approval. Each update filters by ID and allowed status and checks that exactly one row was returned. Missing/inaccessible/ineligible drafts return failure instead of success. Status guards do not detect simultaneous edits within the same state.
+Approval requires `WAITING_FOR_REVIEW` and an `updatedAt` equal to the one loaded with the draft, so text changed in another tab is not approved unseen. `updateDraft` returns the new `updatedAt`. Edit/cancel accept review or approved drafts; editing trims nonblank content and resets approval. Each update filters by ID and allowed status and checks that exactly one row was returned. Missing/inaccessible/ineligible drafts return failure instead of success. Two edits at the same time are not detected; the last one wins.
 
-Approval only updates queue state; the repository does not send messages.
+### `markSent(draftId)`, `undoMarkSent(draftId)`
+
+Return `Promise<SDKResponse<void>>`. `markSent` takes an approved draft to `SENT` and logs one interaction for the contact; `undoMarkSent` takes both back. Each is one database transaction and needs `database/migrations/0002_mark_draft_sent.sql` on older projects.
+
+The app never sends messages. `SENT` means the user said they sent it.
+
+## 4. AccountSDK (`src/services/accountSDK.ts`)
+
+### `exportAll()`
+
+Reads every row the signed-in user owns. Any failed read, or a row count that differs from the server's, fails the whole export, so a partial file is never produced.
+
+### `deleteAll()`
+
+Deletes all of those rows in one database transaction (`delete_my_data`, from `database/migrations/0003_delete_my_data.sql` on older projects). Succeeds only when the server returns the caller's own ID. Safe to call again after a failure.
 
 ## Data Types
 

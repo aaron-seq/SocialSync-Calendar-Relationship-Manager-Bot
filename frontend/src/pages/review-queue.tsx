@@ -15,9 +15,11 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { DraftCard } from '@/components/draft-card';
 import { GlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ui/load-error';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useDrafts, filterByStatus, countByStatus } from '@/bloc/messages/messages.bloc';
+import type { DraftWithContext } from '@/types';
 import { 
   MessageSquare, 
   Clock, 
@@ -37,7 +39,7 @@ interface EditingDraft {
 }
 
 export function ReviewQueue() {
-  const { drafts, isLoading, error, refetch, approveDraft, rejectDraft, updateDraft } = useDrafts();
+  const { drafts, isLoading, error, refetch, approveDraft, rejectDraft, updateDraft, markSent, undoMarkSent } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
   const [filter, setFilter] = useState<FilterType>('all');
@@ -47,18 +49,23 @@ export function ReviewQueue() {
   const [isUpdating, setIsUpdating] = useState(false);
   const actionPending = useRef(false);
 
-  const runAction = async (action: () => Promise<unknown>, successMessage: string) => {
+  const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message :
+    typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) :
+    'Could not update draft. Please try again.';
+
+  const runAction = async (action: () => Promise<unknown>, successMessage: string, onUndo?: () => void) => {
     if (actionPending.current) return;
     actionPending.current = true;
     setIsUpdating(true);
     try {
       await action();
-      addToast({ type: 'success', message: successMessage });
+      addToast({
+        type: 'success',
+        message: successMessage,
+        ...(onUndo && { duration: 8000, action: { label: 'Undo', onClick: onUndo } }),
+      });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message :
-        typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) :
-        'Could not update draft. Please try again.';
-      addToast({ type: 'error', message });
+      addToast({ type: 'error', message: errorMessage(cause) });
     } finally {
       actionPending.current = false;
       setIsUpdating(false);
@@ -78,9 +85,11 @@ export function ReviewQueue() {
   
   const pendingCount = statusCounts['WAITING_FOR_REVIEW'] || 0;
   const approvedCount = statusCounts['APPROVED_WAITING'] || 0;
+  /** A count, or a dash when the drafts could not be loaded. */
+  const shown = (count: number) => (error && drafts.length === 0 ? '–' : count);
   
-  const handleApprove = async (id: string) => {
-    await runAction(() => approveDraft(id), 'Draft approved');
+  const handleApprove = async (draft: DraftWithContext) => {
+    await runAction(() => approveDraft(draft), 'Draft approved');
   };
   
   const handleEdit = (id: string) => {
@@ -114,6 +123,30 @@ export function ReviewQueue() {
   const handleReject = async (id: string) => {
     await runAction(() => rejectDraft(id), 'Draft cancelled');
   };
+
+  const handleMarkSent = async (draft: DraftWithContext) => {
+    await runAction(
+      () => markSent(draft.id),
+      `Marked as sent by you. Contact with ${draft.contactName} logged.`,
+      () => { void handleUndoMarkSent(draft.id); },
+    );
+  };
+
+  // Not through runAction: it drops a click while another change is saving, and
+  // the toast is the only place to undo from.
+  const handleUndoMarkSent = async (id: string) => {
+    try {
+      await undoMarkSent(id);
+      addToast({ type: 'info', message: 'No longer marked as sent. Contact log removed.' });
+    } catch (cause) {
+      addToast({
+        type: 'error',
+        message: `Could not undo: ${errorMessage(cause)}`,
+        duration: 8000,
+        action: { label: 'Try again', onClick: () => { void handleUndoMarkSent(id); } },
+      });
+    }
+  };
   
   if (isLoading && drafts.length === 0 && !editingDraft && !isUpdating) {
     return (
@@ -127,12 +160,7 @@ export function ReviewQueue() {
     <div className="space-y-6">
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
-      {error && (
-        <div role="alert" className="glass-card p-4 text-toxic-rose">
-          <p>Could not load drafts: {error}</p>
-          <button onClick={() => refetch()} className="mt-2 underline">Retry</button>
-        </div>
-      )}
+      {error && <LoadError what="drafts" error={error} stale={drafts.length > 0} onRetry={refetch} />}
       
       {/* Edit Modal */}
       <AnimatePresence>
@@ -210,11 +238,11 @@ export function ReviewQueue() {
         <div className="flex gap-2">
           <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2">
             <Clock className="w-4 h-4 text-solar-amber" />
-            <span className="text-sm font-medium text-starlight">{pendingCount} Pending</span>
+            <span className="text-sm font-medium text-starlight">{shown(pendingCount)} Pending</span>
           </div>
           <div className="glass-card px-4 py-2 rounded-xl flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-cyber-emerald" />
-            <span className="text-sm font-medium text-starlight">{approvedCount} Approved</span>
+            <span className="text-sm font-medium text-starlight">{shown(approvedCount)} Approved</span>
           </div>
         </div>
       </div>
@@ -270,14 +298,15 @@ export function ReviewQueue() {
                 isSelected={selectedDraft === draft.id}
                 isBusy={isUpdating}
                 onClick={() => setSelectedDraft(draft.id)}
-                onApprove={() => handleApprove(draft.id)}
+                onApprove={() => handleApprove(draft)}
                 onEdit={() => handleEdit(draft.id)}
                 onReject={() => handleReject(draft.id)}
+                onMarkSent={() => handleMarkSent(draft)}
               />
             ))}
           </AnimatePresence>
           
-          {filteredDrafts.length === 0 && drafts.length > 0 && (
+          {filteredDrafts.length === 0 && drafts.length > 0 && !error && (
             <GlassCard className="p-12 text-center">
               <CheckCircle className="w-12 h-12 text-cyber-emerald/50 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-moon-dust">All caught up!</h3>
@@ -300,25 +329,25 @@ export function ReviewQueue() {
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">Awaiting review</span>
                 <span className="text-sm font-medium text-solar-amber">
-                  {drafts.filter(d => d.status === 'WAITING_FOR_REVIEW').length}
+                  {shown(pendingCount)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">Approved</span>
                 <span className="text-sm font-medium text-cyber-emerald">
-                  {drafts.filter(d => d.status === 'APPROVED_WAITING').length}
+                  {shown(approvedCount)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">Edited by you</span>
                 <span className="text-sm font-medium text-starlight">
-                  {drafts.filter(d => d.userEdited).length}
+                  {shown(drafts.filter(d => d.userEdited).length)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-sm text-moon-dust">From templates</span>
                 <span className="text-sm font-medium text-starlight">
-                  {drafts.filter(d => d.aiModelUsed === 'fallback-template').length}
+                  {shown(drafts.filter(d => d.aiModelUsed === 'fallback-template').length)}
                 </span>
               </div>
             </div>

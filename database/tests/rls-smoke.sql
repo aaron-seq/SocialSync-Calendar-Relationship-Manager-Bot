@@ -1,6 +1,7 @@
--- Two synthetic users. User B and an anonymous caller with no session must see
--- none of user A's rows in any table or view, and must not be able to change
--- them. User A must see exactly their own rows.
+-- Two synthetic users. User B and a caller with no session must see none of
+-- user A's rows in any table or view, and must not be able to change them, add
+-- to them or attach their own rows to them. User A must see exactly their own
+-- rows.
 \set ON_ERROR_STOP on
 
 insert into auth.users (id) values
@@ -9,17 +10,28 @@ insert into auth.users (id) values
 
 insert into contacts (id, user_id, full_name) values
   ('10000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a', 'Contact of A'),
-  ('10000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b', 'Contact of B');
-insert into events (contact_id, event_type, event_date)
-  values ('10000000-0000-0000-0000-00000000000a', 'BIRTHDAY', current_date + 10);
-insert into message_queue (contact_id, generated_content, status)
-  values ('10000000-0000-0000-0000-00000000000a', 'Draft for A', 'WAITING_FOR_REVIEW');
-insert into interaction_logs (contact_id, interaction_type)
-  values ('10000000-0000-0000-0000-00000000000a', 'CALL');
-insert into user_assets (user_id, asset_name, asset_value)
-  values ('00000000-0000-0000-0000-00000000000a', 'Asset of A', 'value');
-insert into user_preferences (user_id)
-  values ('00000000-0000-0000-0000-00000000000a');
+  ('10000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000b', 'Contact of B'),
+  ('10000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-00000000000b', 'Second contact of B');
+insert into events (id, contact_id, event_type, event_date) values
+  ('20000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000a', 'BIRTHDAY', current_date + 10),
+  ('20000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-00000000000b', 'BIRTHDAY', current_date + 10),
+  ('20000000-0000-0000-0000-0000000000b2', '10000000-0000-0000-0000-0000000000b2', 'BIRTHDAY', current_date + 10);
+insert into message_queue (id, contact_id, event_id, generated_content, status) values
+  ('30000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000a',
+   '20000000-0000-0000-0000-00000000000a', 'Draft for A', 'WAITING_FOR_REVIEW'),
+  ('30000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-00000000000b',
+   '20000000-0000-0000-0000-00000000000b', 'Draft for B', 'WAITING_FOR_REVIEW'),
+  ('30000000-0000-0000-0000-0000000000b2', '10000000-0000-0000-0000-0000000000b2',
+   '20000000-0000-0000-0000-0000000000b2', 'Second draft for B', 'WAITING_FOR_REVIEW');
+insert into interaction_logs (contact_id, interaction_type) values
+  ('10000000-0000-0000-0000-00000000000a', 'CALL'),
+  ('10000000-0000-0000-0000-00000000000b', 'CALL');
+insert into user_assets (user_id, asset_name, asset_value) values
+  ('00000000-0000-0000-0000-00000000000a', 'Asset of A', 'value'),
+  ('00000000-0000-0000-0000-00000000000b', 'Asset of B', 'value');
+insert into user_preferences (user_id) values
+  ('00000000-0000-0000-0000-00000000000a'),
+  ('00000000-0000-0000-0000-00000000000b');
 
 create function pg_temp.visible_rows_of_a() returns table (source text, n bigint)
 language sql as $$
@@ -58,30 +70,131 @@ begin
 end $$;
 grant execute on function pg_temp.expect_none(text) to anon, authenticated;
 
+-- Write attempts. The updates and deletes have no WHERE clause on purpose: a
+-- filter also applies the SELECT policy, which would hide a weak UPDATE or
+-- DELETE policy. b_rows is how many of their own rows user B changes, or null
+-- when the policies must refuse the statement.
+create temp table attempts (statement text, b_rows int);
+insert into attempts values
+  ($$update contacts set full_name = 'changed by B'$$, 2),
+  ($$update events set notes = 'changed by B'$$, 2),
+  ($$update message_queue set generated_content = 'changed by B'$$, 2),
+  ($$update interaction_logs set summary = 'changed by B'$$, 1),
+  ($$update user_assets set asset_value = 'changed by B'$$, 1),
+  ($$update user_preferences set timezone = 'changed by B'$$, 1),
+  -- Take over rows
+  ($$update contacts set user_id = '00000000-0000-0000-0000-00000000000b'$$, 2),
+  ($$update events set contact_id = '10000000-0000-0000-0000-00000000000b'$$, 2),
+  ($$update message_queue set contact_id = '10000000-0000-0000-0000-00000000000b', event_id = null$$, 2),
+  ($$update interaction_logs set contact_id = '10000000-0000-0000-0000-00000000000b'$$, 1),
+  ($$update user_assets set user_id = '00000000-0000-0000-0000-00000000000b'$$, 1),
+  ($$update user_preferences set user_id = '00000000-0000-0000-0000-00000000000b'$$, 1),
+  -- Give rows to user A
+  ($$update contacts set user_id = '00000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update events set contact_id = '10000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update message_queue set contact_id = '10000000-0000-0000-0000-00000000000a', event_id = null$$, null),
+  ($$update interaction_logs set contact_id = '10000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update user_assets set user_id = '00000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update user_preferences set user_id = '00000000-0000-0000-0000-00000000000a'$$, null),
+  -- Attach rows to user A's, or to rows of another contact of the same user
+  ($$update message_queue set event_id = '20000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update message_queue set event_id = '20000000-0000-0000-0000-0000000000b2'$$, null),
+  ($$insert into message_queue (contact_id, event_id)
+     values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000a')$$, null),
+  ($$insert into message_queue (contact_id, event_id)
+     values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-0000000000b2')$$, null),
+  ($$update interaction_logs set message_queue_id = '30000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update interaction_logs set message_queue_id = '30000000-0000-0000-0000-0000000000b2'$$, null),
+  ($$insert into interaction_logs (contact_id, interaction_type, message_queue_id)
+     values ('10000000-0000-0000-0000-00000000000b', 'MESSAGE_SENT', '30000000-0000-0000-0000-00000000000a')$$, null),
+  ($$insert into interaction_logs (contact_id, interaction_type, message_queue_id)
+     values ('10000000-0000-0000-0000-00000000000b', 'MESSAGE_SENT', '30000000-0000-0000-0000-0000000000b2')$$, null),
+  ($$delete from contacts$$, 2),
+  ($$delete from events$$, 2),
+  ($$delete from message_queue$$, 2),
+  ($$delete from interaction_logs$$, 1),
+  ($$delete from user_assets$$, 1),
+  ($$delete from user_preferences$$, 1),
+  -- Create rows for user A
+  ($$insert into contacts (user_id, full_name)
+     values ('00000000-0000-0000-0000-00000000000a', 'planted')$$, null),
+  ($$insert into events (contact_id, event_type, event_date)
+     values ('10000000-0000-0000-0000-00000000000a', 'CUSTOM', current_date)$$, null),
+  ($$insert into message_queue (contact_id, generated_content)
+     values ('10000000-0000-0000-0000-00000000000a', 'planted')$$, null),
+  ($$insert into interaction_logs (contact_id, interaction_type)
+     values ('10000000-0000-0000-0000-00000000000a', 'NOTE')$$, null),
+  ($$insert into user_assets (user_id, asset_name, asset_value)
+     values ('00000000-0000-0000-0000-00000000000a', 'planted', 'planted')$$, null),
+  ($$insert into user_preferences (user_id)
+     values ('00000000-0000-0000-0000-00000000000a')$$, null);
+grant select on attempts to anon, authenticated;
+
+-- A digest of everything user A owns, read past the policies (security definer).
+create function pg_temp.rows_of_a() returns table (source text, digest text)
+language sql security definer as $$
+  select 'contacts', md5(string_agg(t::text, ',' order by id)) from contacts t
+    where user_id = '00000000-0000-0000-0000-00000000000a'
+  union all select 'events', md5(string_agg(t::text, ',' order by id)) from events t
+    where contact_id = '10000000-0000-0000-0000-00000000000a'
+  union all select 'message_queue', md5(string_agg(t::text, ',' order by id)) from message_queue t
+    where contact_id = '10000000-0000-0000-0000-00000000000a'
+  union all select 'interaction_logs', md5(string_agg(t::text, ',' order by id)) from interaction_logs t
+    where contact_id = '10000000-0000-0000-0000-00000000000a'
+  union all select 'user_assets', md5(string_agg(t::text, ',' order by id)) from user_assets t
+    where user_id = '00000000-0000-0000-0000-00000000000a'
+  union all select 'user_preferences', md5(string_agg(t::text, ',' order by id)) from user_preferences t
+    where user_id = '00000000-0000-0000-0000-00000000000a'
+$$;
+create temp table baseline as select * from pg_temp.rows_of_a();
+grant select on baseline to anon, authenticated;
+
+-- Runs one attempt as the current role, checks it, and rolls it back.
+create function pg_temp.attempt(who text, statement text, expected int) returns void
+language plpgsql as $$
+declare changed text; touched int;
+begin
+  execute statement;
+  get diagnostics touched = row_count;
+  select string_agg(source, ', ') into changed
+    from (select * from pg_temp.rows_of_a() except select * from baseline) d;
+  if changed is not null then
+    raise exception 'RLS smoke test FAILED: % changed user A''s % with: %', who, changed, statement;
+  elsif expected is null then
+    raise exception 'RLS smoke test FAILED: % was not refused: %', who, statement;
+  elsif touched <> expected then
+    raise exception 'RLS smoke test FAILED: % changed % row(s), expected %, with: %', who, touched, expected, statement;
+  end if;
+  raise exception sqlstate 'RB001' using message = 'as expected; roll back';
+exception
+  when sqlstate 'RB001' then null;
+  when insufficient_privilege then
+    if expected is not null then
+      raise exception 'RLS smoke test FAILED: % got "%" from: %', who, sqlerrm, statement;
+    end if;
+end $$;
+
 -- User B
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false) \g /dev/null
 select pg_temp.expect_none('user B') \g /dev/null
 
-update contacts set full_name = 'changed by B' where user_id = '00000000-0000-0000-0000-00000000000a';
-delete from contacts where user_id = '00000000-0000-0000-0000-00000000000a';
-do $$
-begin
-  begin
-    insert into contacts (user_id, full_name)
-      values ('00000000-0000-0000-0000-00000000000a', 'planted by B');
-    raise exception 'RLS smoke test FAILED: user B created a contact owned by user A';
-  exception when insufficient_privilege then null;
-  end;
-end $$;
+select pg_temp.attempt('user B', statement, b_rows) from attempts \g /dev/null
 
--- Anonymous caller with no session
+-- Callers with no session: they change no rows and cannot insert.
 reset role;
 set role anon;
 select set_config('request.jwt.claim.sub', '', false) \g /dev/null
 select pg_temp.expect_none('an anonymous caller') \g /dev/null
+select pg_temp.attempt('an anonymous caller', statement, case when statement not like 'insert%' then 0 end)
+  from attempts \g /dev/null
+reset role;
+set role authenticated;
+select pg_temp.expect_none('a signed-in role with no user') \g /dev/null
+select pg_temp.attempt('a signed-in role with no user', statement, case when statement not like 'insert%' then 0 end)
+  from attempts \g /dev/null
 
--- User A sees exactly their own rows, and B's write attempts changed nothing.
+-- User A sees exactly their own rows.
 reset role;
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false) \g /dev/null
@@ -93,11 +206,192 @@ begin
       raise exception 'RLS smoke test FAILED: user A sees % row(s) in %, expected 1', r.n, r.source;
     end if;
   end loop;
-  if exists (select 1 from contacts where full_name in ('changed by B', 'planted by B')) then
-    raise exception 'RLS smoke test FAILED: user B changed user A''s contacts';
-  end if;
   if (select count(*) from contacts) <> 1 then
     raise exception 'RLS smoke test FAILED: user A sees another user''s contact';
   end if;
-  raise notice 'RLS smoke test passed';
 end $$;
+
+-- Still user A: contact_health_dashboard counts each event and draft once.
+do $$
+declare upcoming int; pending int;
+begin
+  insert into events (contact_id, event_type, event_date)
+    values ('10000000-0000-0000-0000-00000000000a', 'CUSTOM', current_date + 20);
+  insert into message_queue (id, contact_id, status, platform_used) values
+    ('30000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-00000000000a', 'WAITING_FOR_REVIEW', 'SMS'),
+    ('30000000-0000-0000-0000-0000000000a3', '10000000-0000-0000-0000-00000000000a', 'CANCELLED', 'SMS');
+  select upcoming_events_count, pending_messages into upcoming, pending from contact_health_dashboard;
+  if upcoming <> 2 or pending <> 2 then
+    raise exception 'Smoke test FAILED: contact_health_dashboard counts % events and % drafts, expected 2 and 2', upcoming, pending;
+  end if;
+end $$;
+
+-- Mark as sent and undo, on user A's first draft.
+create function pg_temp.expect_error(statement text, pattern text) returns void language plpgsql as $$
+begin
+  begin
+    execute statement;
+  exception when others then
+    if sqlerrm not like pattern then
+      raise exception 'Smoke test FAILED: expected "%", got "%" from: %', pattern, sqlerrm, statement;
+    end if;
+    return;
+  end;
+  raise exception 'Smoke test FAILED: no error from: %', statement;
+end $$;
+
+-- touchpoints: the contact's logs other than notes; the seeded call is one.
+create function pg_temp.expect_state(step text, status text, touchpoints int, last_contact timestamptz) returns void
+language plpgsql as $$
+declare
+  want text := concat_ws(' / ', status, status = 'SENT', touchpoints, last_contact);
+  got text;
+begin
+  select concat_ws(' / ', d.status, d.actual_sent_time is not null,
+      (select count(*) from interaction_logs l where l.contact_id = c.id and l.interaction_type <> 'NOTE'),
+      c.last_interaction_date)
+    into got from message_queue d join contacts c on c.id = d.contact_id
+    where d.id = '30000000-0000-0000-0000-00000000000a';
+  if got is distinct from want then
+    raise exception 'Smoke test FAILED: %: got "%", expected "%"', step, got, want;
+  end if;
+end $$;
+
+do $$
+declare
+  a constant uuid := '10000000-0000-0000-0000-00000000000a';
+  d1 constant uuid := '30000000-0000-0000-0000-00000000000a';
+  d2 constant uuid := '30000000-0000-0000-0000-0000000000a2';
+  mark constant text := format('select mark_draft_sent(%L)', d1);
+  undo constant text := format('select undo_mark_draft_sent(%L)', d1);
+  t0 constant timestamptz := now();              -- constant within this block
+  call_date constant timestamptz := t0 - interval '40 days';
+  manual constant timestamptz := t0 - interval '30 days';  -- a date with no log behind it
+  other_status text;
+begin
+  update interaction_logs set interaction_date = call_date;
+  insert into interaction_logs (contact_id, interaction_type, interaction_date)
+    values (a, 'NOTE', t0 - interval '1 day');   -- a note is not a touchpoint
+  update contacts set last_interaction_date = manual;
+
+  perform pg_temp.expect_error(mark, 'Draft is unavailable or not approved%');
+  perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
+  perform pg_temp.expect_state('refused while waiting for review', 'WAITING_FOR_REVIEW', 1, manual);
+  perform pg_temp.expect_error(format('select mark_draft_sent(%L)', gen_random_uuid()), 'Draft is unavailable%');
+  foreach other_status in array array['PENDING_GENERATION', 'CANCELLED', 'FAILED'] loop
+    update message_queue set status = other_status where id = d1;
+    perform pg_temp.expect_error(mark, 'Draft is unavailable or not approved%');
+    perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
+  end loop;
+
+  update message_queue set status = 'APPROVED_WAITING', platform_used = 'SMS' where id in (d1, d2);
+  execute mark;
+  perform pg_temp.expect_state('marked', 'SENT', 2, t0);
+  if not exists (select 1 from interaction_logs where message_queue_id = d1 and contact_id = a
+      and interaction_type = 'MESSAGE_SENT' and platform = 'SMS' and interaction_date = t0) then
+    raise exception 'Smoke test FAILED: the log is not a MESSAGE_SENT linked to the draft, on its platform';
+  end if;
+  perform pg_temp.expect_error(mark, 'Draft is unavailable or not approved%');
+  perform pg_temp.expect_error(format($q$insert into interaction_logs (contact_id, interaction_type, message_queue_id)
+    values (%L, 'MESSAGE_SENT', %L)$q$, a, d1), 'duplicate key%idx_interaction_logs_message_queue%');
+  perform pg_temp.expect_state('marked twice', 'SENT', 2, t0);
+
+  execute undo;
+  perform pg_temp.expect_state('undone', 'APPROVED_WAITING', 1, manual);
+  perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
+  perform pg_temp.expect_state('undone twice', 'APPROVED_WAITING', 1, manual);
+
+  -- No date before the mark: undo falls back to the newest remaining touchpoint.
+  update contacts set last_interaction_date = null;
+  execute mark;
+  execute undo;
+  perform pg_temp.expect_state('undone with no earlier date', 'APPROVED_WAITING', 1, call_date);
+
+  -- A date already in the future is neither moved back by the mark nor by undo.
+  update contacts set last_interaction_date = t0 + interval '2 days';
+  execute mark;
+  perform pg_temp.expect_state('marked with a later date', 'SENT', 2, t0 + interval '2 days');
+  execute undo;
+  perform pg_temp.expect_state('undone with a later date', 'APPROVED_WAITING', 1, t0 + interval '2 days');
+
+  -- Users can write their own logs, so the saved date may be anything: undo
+  -- never uses it to move the date forward.
+  update contacts set last_interaction_date = manual;
+  execute mark;
+  update interaction_logs set previous_last_interaction_date = t0 + interval '5 days' where message_queue_id = d1;
+  execute undo;
+  perform pg_temp.expect_state('undone with a tampered saved date', 'APPROVED_WAITING', 1, call_date);
+
+  -- A manual change after the mark, even to an older date, survives undo.
+  execute mark;
+  update contacts set last_interaction_date = t0 - interval '10 days';
+  execute undo;
+  perform pg_temp.expect_state('undone after a manual change', 'APPROVED_WAITING', 1, t0 - interval '10 days');
+
+  -- So does another touchpoint logged after the mark.
+  execute mark;
+  insert into interaction_logs (contact_id, interaction_type, interaction_date) values (a, 'CALL', t0 + interval '1 hour');
+  update contacts set last_interaction_date = t0 + interval '1 hour';
+  execute undo;
+  perform pg_temp.expect_state('undone after another touchpoint', 'APPROVED_WAITING', 2, t0 + interval '1 hour');
+  delete from interaction_logs where interaction_date = t0 + interval '1 hour';
+
+  -- Two drafts marked an hour apart, undone oldest first.
+  update contacts set last_interaction_date = manual;
+  execute mark;
+  update interaction_logs set interaction_date = t0 - interval '1 hour' where message_queue_id = d1;
+  update contacts set last_interaction_date = t0 - interval '1 hour';
+  perform mark_draft_sent(d2);
+  execute undo;
+  perform pg_temp.expect_state('older of two marks undone', 'APPROVED_WAITING', 2, t0);
+  perform undo_mark_draft_sent(d2);
+  perform pg_temp.expect_state('both marks undone', 'APPROVED_WAITING', 1, manual);
+
+  -- Without its log there is nothing to undo, and the draft stays sent.
+  execute mark;
+  delete from interaction_logs where message_queue_id = d1;
+  perform pg_temp.expect_error(undo, 'The contact log for this draft was already deleted%');
+  perform pg_temp.expect_state('undo refused without a log', 'SENT', 1, t0);
+
+  -- Deleting a sent draft keeps the contact log.
+  perform mark_draft_sent(d2);
+  delete from message_queue where id = d2;
+  perform pg_temp.expect_state('second draft deleted', 'SENT', 2, t0);
+
+  update message_queue set status = 'APPROVED_WAITING', actual_sent_time = null where id = d1;
+end $$;
+
+-- Nobody else can mark or undo user A's draft, approved or sent.
+create function pg_temp.expect_only_a_can(statement text, refusal text) returns void language plpgsql as $$
+begin
+  truncate baseline;
+  insert into baseline select * from pg_temp.rows_of_a();
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', true);
+  perform set_config('role', 'authenticated', true);
+  perform pg_temp.expect_error(statement, refusal);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform pg_temp.expect_error(statement, refusal);
+  perform set_config('role', 'anon', true);
+  perform pg_temp.expect_error(statement, 'permission denied for function%');
+  perform set_config('role', 'none', true);
+  if exists (select * from pg_temp.rows_of_a() except select * from baseline) then
+    raise exception 'RLS smoke test FAILED: a refused call changed user A''s rows: %', statement;
+  end if;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  perform set_config('role', 'authenticated', true);
+  execute statement;
+  perform set_config('role', 'none', true);
+end $$;
+reset role;
+select pg_temp.expect_only_a_can($$select mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
+  'Draft is unavailable%') \g /dev/null
+-- Still hidden from user B now that A has a sent draft and a last-contact date:
+-- a policy that opens up only some rows would pass the first check above.
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false) \g /dev/null
+select pg_temp.expect_none('user B, after a mark,') \g /dev/null
+reset role;
+select pg_temp.expect_only_a_can($$select undo_mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
+  'Draft is unavailable%') \g /dev/null
+
+do $$ begin raise notice 'RLS smoke test passed'; end $$;

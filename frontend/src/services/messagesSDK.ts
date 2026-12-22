@@ -1,7 +1,7 @@
 import { getSupabaseClient } from './supabase.service';
 import { telemetry } from '@/utils/telemetry';
-import type { Draft, DraftWithContext, Contact, Event } from '@/types';
-import type { SDKResponse } from './contactsSDK';
+import type { Draft, DraftWithContext, Event } from '@/types';
+import { ContactsSDK, type SDKResponse } from './contactsSDK';
 import { generateDraftContent } from './llm.service';
 import { determineDraftStatus } from '@/utils/automation-policy';
 
@@ -59,33 +59,14 @@ export class MessagesSDK {
         }
 
         // 3. Generate Content
-        // Map snake_case DB to camelCase for AI Service
-        const contactModel: Contact = {
-          id: contact.id,
-          userId: contact.user_id,
-          fullName: contact.full_name,
-          nickname: contact.nickname,
-          intimacyLevel: contact.intimacy_level,
-          lastInteractionDate: contact.last_interaction_date,
-          relationType: contact.relation_type,
-          defaultAutoPolicy: contact.default_auto_policy,
-          healthScore: contact.health_score,
-          ghostingRiskScore: contact.ghosting_risk_score,
-          avatarUrl: contact.avatar_url,
-          defaultChannel: contact.default_channel,
-          notes: contact.notes,
-          tags: contact.tags || [],
-          createdAt: contact.created_at,
-          updatedAt: contact.updated_at
-        };
-
+        const contactModel = ContactsSDK.mapDatabaseToContact(contact);
         const generation = await generateDraftContent(contactModel, event);
         const { content, rationale, modelUsed } = generation;
         if (!generation.success || typeof content !== 'string' || !content.trim()) {
           throw new Error(generation.error || 'Draft generation returned no usable message');
         }
 
-        // 4. Determine Status (Auto-send logic)
+        // 4. Determine Status (does it need review?)
         const status = determineDraftStatus(contactModel.defaultAutoPolicy, event, modelUsed);
 
         // 5. Save to Queue
@@ -134,7 +115,9 @@ export class MessagesSDK {
             contacts (
               full_name,
               avatar_url,
-              health_score
+              health_score,
+              last_interaction_date,
+              intimacy_level
             ),
             events (
               event_type,
@@ -150,7 +133,7 @@ export class MessagesSDK {
           ...this.mapDatabaseToDraft(row),
           contactName: row.contacts.full_name,
           contactAvatar: row.contacts.avatar_url,
-          healthScore: row.contacts.health_score,
+          healthScore: ContactsSDK.mapDatabaseToContact(row.contacts).healthScore,
           eventType: row.events?.event_type,
           eventName: row.events?.event_name,
           // Explicitly map these fields to ensure frontend gets them
@@ -167,9 +150,11 @@ export class MessagesSDK {
   }
 
   /**
-   * Approve a draft for sending.
+   * Approve a draft for sending. `updatedAt` is the version the user was
+   * shown, passed back exactly as loaded: if the draft changed since then (an
+   * edit in another tab), nothing is approved.
    */
-  static async approveDraft(draftId: string): Promise<SDKResponse<void>> {
+  static async approveDraft(draftId: string, updatedAt: string): Promise<SDKResponse<void>> {
     return telemetry.measure('MessagesSDK.approveDraft', async () => {
       try {
         const { data, error } = await this.client
@@ -177,6 +162,7 @@ export class MessagesSDK {
           .update({ status: 'APPROVED_WAITING' })
           .eq('id', draftId)
           .eq('status', 'WAITING_FOR_REVIEW')
+          .eq('updated_at', updatedAt)
           .select('id');
 
         if (error) throw error;
@@ -191,9 +177,9 @@ export class MessagesSDK {
   }
 
   /**
-   * Update draft content (user edit).
+   * Update draft content (user edit). Returns the new version for approveDraft.
    */
-  static async updateDraft(draftId: string, content: string): Promise<SDKResponse<void>> {
+  static async updateDraft(draftId: string, content: string): Promise<SDKResponse<{ updatedAt: string }>> {
     return telemetry.measure('MessagesSDK.updateDraft', async () => {
       try {
         const trimmedContent = content.trim();
@@ -208,11 +194,11 @@ export class MessagesSDK {
           })
           .eq('id', draftId)
           .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
-          .select('id');
+          .select('id, updated_at');
 
         if (error) throw error;
         if (data?.length !== 1) throw new Error('Draft is unavailable or no longer editable. Refresh the queue.');
-        return { success: true, data: undefined, error: null };
+        return { success: true, data: { updatedAt: data[0].updated_at }, error: null };
       } catch (err) {
         return { success: false, data: null, error: err as Error };
       }
@@ -238,6 +224,38 @@ export class MessagesSDK {
         telemetry.track('message.rejected', { draftId });
         return { success: true, data: undefined, error: null };
       } catch (err) {
+        return { success: false, data: null, error: err as Error };
+      }
+    });
+  }
+
+  /**
+   * Record that the user sent an approved draft themselves (the app sends
+   * nothing). The database function also logs the contact, all or nothing.
+   */
+  static async markSent(draftId: string): Promise<SDKResponse<void>> {
+    return this.callDraftFunction('mark_draft_sent', draftId);
+  }
+
+  /** Undo markSent: back to approved, without the contact log it made. */
+  static async undoMarkSent(draftId: string): Promise<SDKResponse<void>> {
+    return this.callDraftFunction('undo_mark_draft_sent', draftId);
+  }
+
+  /** Both functions raise an error when they change nothing, and return the draft's id. */
+  private static async callDraftFunction(
+    name: 'mark_draft_sent' | 'undo_mark_draft_sent',
+    draftId: string,
+  ): Promise<SDKResponse<void>> {
+    return telemetry.measure(`MessagesSDK.${name}`, async () => {
+      try {
+        const { data, error } = await this.client.rpc(name, { draft_id: draftId });
+        if (error) throw error;
+        // supabase-js reports a proxy's empty 404 as a success.
+        if (data !== draftId) throw new Error('The server did not confirm the change. Refresh the queue.');
+        return { success: true, data: undefined, error: null };
+      } catch (err) {
+        telemetry.trackError(err as Error, `MessagesSDK.${name}`);
         return { success: false, data: null, error: err as Error };
       }
     });

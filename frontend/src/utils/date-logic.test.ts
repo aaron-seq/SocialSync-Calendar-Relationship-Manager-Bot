@@ -1,6 +1,6 @@
-import { format, parseISO } from 'date-fns';
-import { describe, it, expect } from 'vitest';
-import { expandRecurringEvents, formatEventDate } from './date-logic';
+import { addDays, format, parseISO } from 'date-fns';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { expandRecurringEvents, formatEventDate, turningAge } from './date-logic';
 import type { EventWithContact, EventWithContactRow } from '@/types';
 
 const mockEvent: EventWithContactRow = {
@@ -66,6 +66,18 @@ describe('expandRecurringEvents', () => {
     expect(instances.map(instance => instance.id)).toEqual(
       instances.map(instance => event.id + '_' + instance.eventDate),
     );
+  });
+
+  it('keeps weekly events on their weekday after the clocks go back', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    try {
+      const event = { ...mockEvent, eventDate: '2026-07-06', recurrenceRule: 'WEEKLY' } as const;
+      const instances = expandRecurringEvents([event], new Date(2026, 10, 1), new Date(2026, 10, 30));
+
+      expect(localDates(instances)).toEqual(['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('finds weekly occurrences more than 1,000 weeks after the anchor', () => {
@@ -143,6 +155,40 @@ describe('expandRecurringEvents', () => {
     [new Date(2026, 0, 15, 18), new Date(2026, 0, 15, 8)],
   ])('returns no occurrences for an invalid or reversed range', (start, end) => {
     expect(expandRecurringEvents([mockEvent], start, end)).toEqual([]);
+  });
+});
+
+describe.each(['UTC', 'Asia/Kolkata', 'America/Los_Angeles'])('turningAge in %s', zone => {
+  beforeEach(() => { vi.stubEnv('TZ', zone); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    // Viewed across the year end: the occurrence's year counts, not today's.
+    ['1990-01-03', '2027-01-03', '2026-12-28', 37],
+    ['1990-01-01', '2027-01-01', '2026-12-28', 37],
+    ['1990-12-31', '2026-12-31', '2026-12-28', 36],
+    ['2000-02-29', '2027-03-01', '2027-02-01', 27],
+    ['2000-02-29', '2028-02-29', '2028-02-01', 28],
+  ])('born %s, next occurrence %s', (eventDate, localDate, today, age) => {
+    const from = parseISO(today);
+    const birthday = { ...mockEvent, eventDate, originalYear: Number(eventDate.slice(0, 4)) };
+    const [next] = expandRecurringEvents([birthday], from, addDays(from, 60));
+
+    expect(localDates([next])).toEqual([localDate]);
+    expect(turningAge(next, parseISO(next.eventDate))).toBe(age);
+  });
+});
+
+describe('turningAge when there is no age to show', () => {
+  const on = new Date(2027, 0, 3);
+
+  // The column is nullable, so null arrives at runtime whatever the type says.
+  it.each([undefined, null as unknown as undefined, 0, -1990, 2027, 2030])('returns null for birth year %s', originalYear => {
+    expect(turningAge({ eventType: 'BIRTHDAY', originalYear }, on)).toBeNull();
+  });
+
+  it('returns null for events that are not birthdays', () => {
+    expect(turningAge({ eventType: 'ANNIVERSARY', originalYear: 2010 }, on)).toBeNull();
   });
 });
 

@@ -34,16 +34,15 @@ We use the **BLoC (Business Logic Component)** pattern adapted for React custom 
 
 - **UI Components** are purely presentational.
 - **Business Logic** is isolated in hooks (e.g., `useContacts`).
-- **State** is managed locally within the BLoC or via Context if shared.
+- **State** lives in each hook; pages that use the same bloc each load their own copy.
 
 ### Example Flow: Creating a Contact
 
-1. `ContactForm` calls `createContact` from `useContacts` hook.
-2. `useContacts` sets `isLoading` state.
-3. `useContacts` calls `ContactsSDK.createContact(data)`.
-4. `ContactsSDK` transforms data and calls `supabase.from('contacts').insert(...)`.
-5. `ContactsSDK` returns a standardized `SDKResponse`.
-6. `useContacts` updates local state or handles errors based on `SDKResponse`.
+1. `ContactForm` calls its `onSubmit` prop, and the page passes the data to `addContact` from `useContacts`.
+2. `useContacts` calls `ContactsSDK.createContact(data)`.
+3. `ContactsSDK` transforms data and calls `supabase.from('contacts').insert(...)`.
+4. `ContactsSDK` returns a standardized `SDKResponse`.
+5. On success `useContacts` loads the list again. On failure it throws, so the form stays open with its input.
 
 ## 3. SDK Layer Design
 
@@ -85,18 +84,23 @@ sequenceDiagram
 ```
 src/
 ├── bloc/           # Business Logic Components (Custom Hooks)
+│   ├── account/
 │   ├── contacts/
 │   ├── events/
+│   ├── interactions/
 │   └── messages/
 ├── components/     # UI Components
 │   ├── forms/
 │   ├── ui/         # Generic UI (Buttons, Cards)
 │   └── ...
 ├── services/       # SDK Layer & External Services
+│   ├── accountSDK.ts
 │   ├── contactsSDK.ts
 │   ├── eventsSDK.ts
+│   ├── interactionsSDK.ts
+│   ├── llm.service.ts
 │   ├── messagesSDK.ts
-│   └── llm.service.ts
+│   └── supabase.service.ts  # Client and sign-in
 ├── types/          # TypeScript Definitions
 └── utils/          # Helper Functions (Math, Date, etc.)
 ```
@@ -105,7 +109,7 @@ src/
 
 ### BLoC hooks per domain
 
-Each domain (contacts, events, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and the pure helpers it uses, such as `sortContacts` or `getEventsInRange`. This keeps components presentational and lets logic be tested on its own: pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Components do not import `services/`; pages reach data through a bloc. The Settings page is the exception: it reads configuration status from `services/` directly.
+Each domain (account, contacts, events, interactions, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and the pure helpers it uses, such as `sortContacts` or `getEventsInRange`. This keeps components presentational and lets logic be tested on its own: pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Components do not import `services/`; pages reach data through a bloc. `App.tsx` is the exception: it signs in through `supabase.service.ts` before any page loads.
 
 ### Layered approval policy
 

@@ -216,26 +216,24 @@ async function callGroq(
 
 /**
  * Parse LLM response to extract message and rationale.
+ *
+ * Throws when there is no usable message, so the caller falls back to a
+ * template, which always needs review. The raw response must never become the
+ * draft text: contact policy can approve model drafts automatically.
  */
 function parseResponse(response: string): { message: string; rationale: string } {
+  let parsed;
   try {
-    // Try to extract JSON from the response
-    const jsonMatch = response.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0]);
-      return {
-        message: parsed.message || parsed.content || response,
-        rationale: parsed.rationale || parsed.reason || 'Generated based on contact and event context.',
-      };
-    }
+    parsed = JSON.parse(response.match(/\{[\s\S]*\}/)?.[0] ?? '');
   } catch {
-    logger.debug('Failed to parse JSON from LLM response, using raw text');
+    throw new Error('The model response was not valid JSON');
   }
 
-  // Fallback: use the response as-is
+  const message = [parsed.message, parsed.content].find(text => typeof text === 'string' && text.trim());
+  if (!message) throw new Error('The model response had no usable message');
   return {
-    message: response.trim(),
-    rationale: 'Generated based on contact and event context.',
+    message,
+    rationale: parsed.rationale || parsed.reason || 'Generated based on contact and event context.',
   };
 }
 
@@ -320,7 +318,6 @@ export async function generateDraftContent(
 
   logger.info('Generating draft content', {
     contactId: contact.id,
-    contactName: contact.fullName,
     eventType: event?.eventType,
     model: config.model,
   });

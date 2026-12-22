@@ -6,9 +6,9 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { isEqual, parseISO } from 'date-fns';
 import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
 import { logger } from '@/lib/logger';
-export { INTERACTION_TYPE_OPTIONS, interactionTypeLabel } from '@/utils/interaction-labels';
 export { InteractionNotSyncedError };
 import type { Channel, Contact, InteractionLog, InteractionPlatform, InteractionType } from '@/types';
 
@@ -16,7 +16,7 @@ import type { Channel, Contact, InteractionLog, InteractionPlatform, Interaction
 // BUSINESS LOGIC FUNCTIONS
 // =============================================================================
 
-export const TIMELINE_LIMIT = 10;
+const TIMELINE_LIMIT = 10;
 
 const MESSAGING_CHANNELS: readonly Channel[] = ['WHATSAPP', 'INSTAGRAM', 'EMAIL', 'SMS'];
 
@@ -98,7 +98,8 @@ export function useInteractions(
   }, [contactId]);
 
   const fetchLogs = useCallback(async (id: string) => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    // The last error, with its Retry button, stays until the new result is in.
+    setState(prev => ({ ...prev, isLoading: true }));
     const result = await InteractionsSDK.list(id, TIMELINE_LIMIT);
     // Ignore a response for a contact that is no longer selected.
     if (contactIdRef.current !== id) return;
@@ -149,7 +150,9 @@ export function useInteractions(
         throw result.error;
       }
       const { previousLastInteractionDate, ...log } = result.data;
-      if (previousLastInteractionDate !== undefined) previousDates.current.set(log.id, previousLastInteractionDate);
+      if (previousLastInteractionDate !== undefined) {
+        previousDates.current.set(log.id, { contactId: log.contactId, previous: previousLastInteractionDate });
+      }
       await afterWrite(contact.id);
       return log;
     } finally {
@@ -158,24 +161,45 @@ export function useInteractions(
   }, [afterWrite, startLogging, finishLogging]);
 
   // Each quick log's last-contact date from before it, so Undo can put it back.
-  const previousDates = useRef(new Map<string, string | null>());
+  const previousDates = useRef(new Map<string, { contactId: string; previous: string | null }>());
 
-  const remove = useCallback(async (logId: string) => {
-    const result = await InteractionsSDK.remove(logId);
-    if (!result.success) throw result.error;
-    previousDates.current.delete(logId);
-    await afterWrite();
+  // Removals by log id, finished ones included: a second click on the same log
+  // joins the first instead of failing with "not found". Failed ones are
+  // forgotten, so they can be retried.
+  const removals = useRef(new Map<string, Promise<void>>());
+  // One at a time: each removal reads the date the one before it left behind.
+  const lastRemoval = useRef<Promise<void>>(Promise.resolve());
+
+  const removeLog = useCallback((logId: string, isUndo: boolean): Promise<void> => {
+    const started = removals.current.get(logId);
+    if (started) return started;
+
+    const removal = lastRemoval.current.then(async () => {
+      const own = previousDates.current.get(logId);
+      const result = isUndo && own
+        ? await InteractionsSDK.remove(logId, { restoreTo: own.previous })
+        : await InteractionsSDK.remove(logId);
+      if (!result.success) throw result.error;
+
+      // Logs made on top of this one would restore its date, which is now gone:
+      // they inherit the date from before it, or recompute when that is unknown.
+      const { contactId: removedContactId, interactionDate } = result.data;
+      previousDates.current.delete(logId);
+      for (const [id, entry] of previousDates.current) {
+        if (entry.contactId !== removedContactId || entry.previous === null) continue;
+        if (!isEqual(parseISO(entry.previous), parseISO(interactionDate))) continue;
+        if (own) previousDates.current.set(id, { ...entry, previous: own.previous });
+        else previousDates.current.delete(id);
+      }
+      await afterWrite();
+    });
+    removals.current.set(logId, removal);
+    lastRemoval.current = removal.catch(() => { removals.current.delete(logId); });
+    return removal;
   }, [afterWrite]);
 
-  const undo = useCallback(async (logId: string) => {
-    const known = previousDates.current.has(logId);
-    const result = known
-      ? await InteractionsSDK.remove(logId, { restoreTo: previousDates.current.get(logId) ?? null })
-      : await InteractionsSDK.remove(logId);
-    if (!result.success) throw result.error;
-    previousDates.current.delete(logId);
-    await afterWrite();
-  }, [afterWrite]);
+  const remove = useCallback((logId: string) => removeLog(logId, false), [removeLog]);
+  const undo = useCallback((logId: string) => removeLog(logId, true), [removeLog]);
 
   return {
     ...view,

@@ -1,5 +1,5 @@
 // Bumping the name makes the activate handler delete older caches.
-const CACHE_NAME = 'socialsync-v2';
+const CACHE_NAME = 'socialsync-v3';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -7,33 +7,51 @@ const ASSETS_TO_CACHE = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(ASSETS_TO_CACHE))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.addAll(ASSETS_TO_CACHE);
+    // The first visit loads the script and styles before this worker is in
+    // control. Without them the cached page would be blank offline.
+    const html = await (await cache.match('/')).text();
+    await cache.addAll([...html.matchAll(/"(\/assets\/[^"]+)"/g)].map((match) => match[1]));
+    await self.skipWaiting();
+  })());
 });
 
+// Only app files are cached: any other same-origin response (an API, an auth
+// callback) may hold personal data. Every navigation is an app-shell route.
+function isCacheable(request, response) {
+  return response.ok
+    && response.type === 'basic'
+    && !response.redirected
+    && !/no-store/i.test(response.headers.get('Cache-Control'))
+    && (request.mode === 'navigate'
+      || /^\/(assets\/.+|manifest\.json|icon-\d+\.png)$/.test(new URL(request.url).pathname));
+}
+
 self.addEventListener('fetch', (event) => {
-  // Network first, falling back to cache. Only this app's own files are cached:
-  // cross-origin requests (Supabase, Groq) hold personal data and are left to
-  // the browser untouched.
+  // Network first, falling back to cache. Cross-origin requests (Supabase, Groq)
+  // hold personal data and are left to the browser untouched.
   if (event.request.method !== 'GET') return;
   if (new URL(event.request.url).origin !== self.location.origin) return;
 
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        if (response.ok && response.type === 'basic') {
+        if (isCacheable(event.request, response)) {
           const responseClone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseClone);
-          });
+          event.waitUntil(
+            caches.open(CACHE_NAME)
+              .then((cache) => cache.put(event.request, responseClone))
+              .catch(() => {}) // Best effort: the page already has its response.
+          );
         }
         return response;
       })
-      .catch(() => {
-        return caches.match(event.request);
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        // Deep links such as /contacts are rendered by the shell cached at '/'.
+        return cached || (event.request.mode === 'navigate' ? caches.match('/') : undefined);
       })
   );
 });
@@ -56,11 +74,21 @@ self.addEventListener('activate', (event) => {
 // Handle Push Notifications
 self.addEventListener('push', function(event) {
   if (event.data) {
-    const data = event.data.json();
+    let data;
+    try {
+      data = event.data.json();
+    } catch {
+      data = event.data.text();
+    }
+    // Plain text, or JSON that is only a string, number or null.
+    if (data === null || typeof data !== 'object') data = { body: String(data ?? '') };
+
     const options = {
       body: data.body,
-      icon: data.icon || '/icon-192.png',
-      badge: '/badge.png',
+      // Same-origin paths only. "//host" and "/\host" name another host, and
+      // URL parsing drops tabs and newlines, so "/<tab>/host" does too.
+      icon: /^\/(?![/\\])[^\t\r\n]*$/.test(data.icon) ? data.icon : '/icon-192.png',
+      badge: '/icon-192.png',
       vibrate: [100, 50, 100],
       data: {
         dateOfArrival: Date.now(),
@@ -68,7 +96,7 @@ self.addEventListener('push', function(event) {
       }
     };
     event.waitUntil(
-      self.registration.showNotification(data.title, options)
+      self.registration.showNotification(data.title || 'SocialSync', options)
     );
   }
 });

@@ -38,6 +38,7 @@ let requests: Array<{ method: string; url: URL }>;
 let deleteResponse: () => Response;
 let insertResponse: () => Response | Promise<Response>;
 let eventRows: unknown[];
+let contactsResponse: () => Response | Promise<Response>;
 
 beforeEach(() => {
   vi.setSystemTime(new Date(2026, 6, 25, 12));
@@ -45,11 +46,12 @@ beforeEach(() => {
   deleteResponse = () => json([{ id: yearly.id }]);
   insertResponse = () => json({ ...yearly, id: 'new-uuid' }, 201);
   eventRows = [yearly];
+  contactsResponse = () => json([contact]);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
     requests.push({ method, url });
-    if (url.pathname === '/rest/v1/contacts') return json([contact]);
+    if (url.pathname === '/rest/v1/contacts') return contactsResponse();
     if (url.pathname === '/rest/v1/events') {
       if (method === 'DELETE') return deleteResponse();
       if (method === 'POST') return insertResponse();
@@ -70,6 +72,32 @@ async function openDeleteConfirm() {
   fireEvent.click((await screen.findAllByText('Alice anniversary'))[0]);
   fireEvent.click(screen.getByRole('button', { name: 'Delete Event' }));
 }
+
+it('keeps the contacts error up until the retry has an answer', async () => {
+  contactsResponse = () => json({ message: 'contacts down' }, 500);
+  render(<Calendar />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load contacts: contacts down');
+
+  let resolveContacts: (response: Response) => void = () => {};
+  contactsResponse = () => new Promise(resolve => { resolveContacts = resolve; });
+  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+  expect(await screen.findByRole('button', { name: 'Retrying...' })).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('contacts down');
+  expect(screen.queryByText(/Add contacts first/)).not.toBeInTheDocument();
+
+  resolveContacts(json([contact]));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Add Event' })).toBeEnabled();
+});
+
+it('offers no action that does nothing', async () => {
+  render(<Calendar />);
+  fireEvent.click((await screen.findAllByText('Alice anniversary'))[0]);
+  expect(screen.getByRole('heading', { name: 'Event Details' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Generate Draft' })).not.toBeInTheDocument();
+});
 
 describe('Calendar delete', () => {
   it('says a recurring delete removes every occurrence before deleting', async () => {
@@ -117,6 +145,24 @@ describe('Calendar delete', () => {
     expect(await screen.findByText('No events yet')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Event Details' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+  });
+
+  it('says a one-time delete removes only that event', async () => {
+    eventRows = [{ ...yearly, recurrence_rule: 'ONCE', event_date: '2026-08-10' }];
+    await openDeleteConfirm();
+
+    expect(screen.getByText(/^Deletes this event\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete event' })).toBeInTheDocument();
+    expect(screen.queryByText(/every occurrence/i)).not.toBeInTheDocument();
+  });
+
+  it('sends one delete when the button is clicked twice', async () => {
+    await openDeleteConfirm();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all occurrences' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deleting...' }));
+
+    expect(await screen.findByText('Event deleted')).toBeInTheDocument();
+    expect(requests.filter(r => r.method === 'DELETE')).toHaveLength(1);
   });
 
   it('says drafts written for the event are kept', async () => {

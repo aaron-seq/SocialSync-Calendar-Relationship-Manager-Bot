@@ -1,7 +1,7 @@
 /**
  * Filter menu for the Contacts page: relation type, tag and due status.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { countActiveFilters, DEFAULT_CONTACT_FILTERS } from '@/utils/contact-filters';
@@ -38,11 +38,20 @@ interface ContactFilterMenuProps {
 
 export function ContactFilterMenu({ filters, onChange, tags }: ContactFilterMenuProps) {
   const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const active = countActiveFilters(filters);
 
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || !open) return;
+        setOpen(false);
+        buttonRef.current?.focus();
+      }}
+    >
       <button
+        ref={buttonRef}
         type="button"
         aria-expanded={open}
         aria-controls="contact-filter-menu"
@@ -98,7 +107,11 @@ export function ContactFilterMenu({ filters, onChange, tags }: ContactFilterMenu
             <button
               type="button"
               className="w-full text-sm text-neon-violet hover:underline"
-              onClick={() => onChange(DEFAULT_CONTACT_FILTERS)}
+              onClick={() => {
+                onChange(DEFAULT_CONTACT_FILTERS);
+                // This button is about to disappear; don't drop keyboard focus.
+                buttonRef.current?.focus();
+              }}
             >
               Clear filters
             </button>

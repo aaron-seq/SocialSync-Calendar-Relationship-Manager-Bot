@@ -76,7 +76,8 @@ export class ContactsSDK {
   }
 
   /**
-   * Update an existing contact. Only supplied fields are written.
+   * Update an existing contact. Only supplied fields are written; an empty
+   * string clears the field.
    */
   static async updateContact(
     id: string,
@@ -115,8 +116,9 @@ export class ContactsSDK {
   static async deleteContact(id: string): Promise<SDKResponse<void>> {
     return telemetry.measure('ContactsSDK.deleteContact', async () => {
       try {
-        const { error } = await this.client.from('contacts').delete().eq('id', id);
+        const { data, error } = await this.client.from('contacts').delete().eq('id', id).select('id');
         if (error) throw error;
+        if (data?.length !== 1) throw new Error('Contact not found or already deleted. Refresh the page.');
 
         telemetry.track('contact.deleted', { contactId: id });
         return { success: true, data: undefined, error: null };
@@ -132,7 +134,8 @@ export class ContactsSDK {
 
 
 
-  private static mapDatabaseToContact(row: any): Contact {
+  /** The one contacts row mapper; MessagesSDK uses it too. */
+  static mapDatabaseToContact(row: any): Contact {
     const contact: Contact = {
       id: row.id,
       userId: row.user_id,
@@ -189,8 +192,9 @@ export class ContactsSDK {
 
     const payload: any = {};
     for (const [field, column] of columns) {
-      // undefined means "not supplied"; null and 0 are meaningful values.
-      if (contact[field] !== undefined) payload[column] = contact[field];
+      // undefined means "not supplied"; null and 0 are meaningful values. A
+      // field blanked in the form arrives as '' and is stored as null.
+      if (contact[field] !== undefined) payload[column] = contact[field] === '' ? null : contact[field];
     }
     return payload;
   }

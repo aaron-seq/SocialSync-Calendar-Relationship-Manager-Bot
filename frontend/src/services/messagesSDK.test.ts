@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { subDays } from 'date-fns';
 import { MessagesSDK } from './messagesSDK';
+import { ContactsSDK } from './contactsSDK';
 import { generateDraftContent } from './llm.service';
 import type { AutoPolicy, AutomationOverride, MessageStatus, SignificanceLevel } from '@/types';
 
@@ -78,6 +80,32 @@ describe('MessagesSDK generation', () => {
     });
   }
 
+  it('saves the draft row with its content, contact, event, status and platform', async () => {
+    const result = await MessagesSDK.generateDraft(contact.id, event.id);
+    expect(result.success).toBe(true);
+    expect(saved).toMatchObject({
+      generated_content: generated.content, contact_id: contact.id, event_id: event.id,
+      status: 'WAITING_FOR_REVIEW', platform_used: 'EMAIL',
+    });
+  });
+
+  it('gives generation the same contact the Contacts page shows', async () => {
+    Object.assign(contactRow, {
+      phone_number: '+15550100', email: 'alex@example.com', instagram_handle: 'alex.example',
+      health_score: 95, intimacy_level: 9, last_interaction_date: subDays(new Date(), 90).toISOString(),
+    });
+    const result = await MessagesSDK.generateDraft(contact.id);
+    const [draftContact] = vi.mocked(generateDraftContent).mock.calls[0];
+
+    vi.stubGlobal('fetch', vi.fn(async () => json([contactRow])));
+    const listed = await ContactsSDK.getContacts();
+    expect(draftContact).toEqual(listed.data![0]);
+    expect(draftContact).toMatchObject({
+      phoneNumber: '+15550100', email: 'alex@example.com', instagramHandle: 'alex.example', healthScore: 0,
+    });
+    expect(result.data?.healthScore).toBe(0);
+  });
+
   it('passes full event context to generation and returns usable contact context', async () => {
     const result = await MessagesSDK.generateDraft(contact.id, event.id);
     expect(generateDraftContent).toHaveBeenCalledWith(expect.objectContaining({ fullName: contact.full_name }),
@@ -117,30 +145,68 @@ describe('MessagesSDK generation', () => {
   });
 });
 
+describe('MessagesSDK.getPendingDrafts', () => {
+  it('shows the recomputed health score, not the stored one', async () => {
+    let select = '';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      select = new URL(String(input)).searchParams.get('select') ?? '';
+      return json([{
+        id: 'draft-1', contact_id: contact.id, status: 'WAITING_FOR_REVIEW', generated_content: 'Hi', events: null,
+        contacts: {
+          full_name: contact.full_name, health_score: 95, intimacy_level: 9,
+          last_interaction_date: subDays(new Date(), 90).toISOString(),
+        },
+      }]);
+    }));
+    const result = await MessagesSDK.getPendingDrafts();
+    expect(select).toMatch(/contacts\([^)]*last_interaction_date[^)]*\)/);
+    expect(select).toMatch(/contacts\([^)]*intimacy_level[^)]*\)/);
+    expect(result.data![0].healthScore).toBe(0);
+  });
+});
+
 describe('MessagesSDK queue transitions', () => {
-  let row: { id: string; status: MessageStatus; generated_content: string; edited_content?: string };
+  // Microseconds, as Postgres returns them: a Date round trip would lose them.
+  const loadedAt = '2026-12-01T09:30:00.123456+00:00';
+  const editedAt = '2026-12-01T09:31:00.654321+00:00';
+  let row: { id: string; status: MessageStatus; generated_content: string; edited_content?: string; updated_at: string };
   beforeEach(() => {
-    row = { id: 'draft-1', status: 'WAITING_FOR_REVIEW', generated_content: 'Original' };
+    row = { id: 'draft-1', status: 'WAITING_FOR_REVIEW', generated_content: 'Original', updated_at: loadedAt };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       const matchesStatus = !url.searchParams.has('status') ||
         url.searchParams.get('status')!.includes(row.status);
-      if (url.searchParams.get('id') !== `eq.${row.id}` || !matchesStatus) return json([]);
-      Object.assign(row, JSON.parse(String(init?.body)));
-      return json([{ id: row.id }]);
+      const matchesVersion = !url.searchParams.has('updated_at') ||
+        url.searchParams.get('updated_at') === `eq.${row.updated_at}`;
+      if (url.searchParams.get('id') !== `eq.${row.id}` || !matchesStatus || !matchesVersion) return json([]);
+      Object.assign(row, JSON.parse(String(init?.body)), { updated_at: editedAt });
+      return json([{ id: row.id, updated_at: row.updated_at }]);
     }));
   });
 
   it('approves a draft awaiting review', async () => {
-    expect((await MessagesSDK.approveDraft(row.id)).success).toBe(true);
+    expect((await MessagesSDK.approveDraft(row.id, loadedAt)).success).toBe(true);
     expect(row.status).toBe('APPROVED_WAITING');
+  });
+
+  it('refuses to approve text that changed after the draft was loaded', async () => {
+    Object.assign(row, { generated_content: 'Edited in another tab', updated_at: editedAt });
+    const result = await MessagesSDK.approveDraft(row.id, loadedAt);
+    expect(result.error?.message).toMatch(/Refresh the queue/);
+    expect(row.status).toBe('WAITING_FOR_REVIEW');
+  });
+
+  it('returns the new version after an edit, so the edited draft can be approved', async () => {
+    const edit = await MessagesSDK.updateDraft(row.id, 'Changed');
+    expect(edit.data).toEqual({ updatedAt: editedAt });
+    expect((await MessagesSDK.approveDraft(row.id, edit.data!.updatedAt)).success).toBe(true);
   });
 
   for (const status of ['SENT', 'CANCELLED', 'FAILED', 'PENDING_GENERATION'] as const) {
     it(`does not approve, edit, or cancel a ${status} draft`, async () => {
       row.status = status;
       const before = { ...row };
-      expect((await MessagesSDK.approveDraft(row.id)).success).toBe(false);
+      expect((await MessagesSDK.approveDraft(row.id, loadedAt)).success).toBe(false);
       expect((await MessagesSDK.updateDraft(row.id, 'Changed')).success).toBe(false);
       expect((await MessagesSDK.rejectDraft(row.id)).success).toBe(false);
       expect(row).toEqual(before);
@@ -148,7 +214,7 @@ describe('MessagesSDK queue transitions', () => {
   }
 
   it('detects a missing or RLS-hidden draft for every action', async () => {
-    expect((await MessagesSDK.approveDraft('missing')).success).toBe(false);
+    expect((await MessagesSDK.approveDraft('missing', loadedAt)).success).toBe(false);
     expect((await MessagesSDK.updateDraft('missing', 'Changed')).success).toBe(false);
     expect((await MessagesSDK.rejectDraft('missing')).success).toBe(false);
   });
@@ -168,5 +234,59 @@ describe('MessagesSDK queue transitions', () => {
     row.status = 'APPROVED_WAITING';
     expect((await MessagesSDK.rejectDraft(row.id)).success).toBe(true);
     expect(row.status).toBe('CANCELLED');
+  });
+});
+
+describe('MessagesSDK mark as sent', () => {
+  // Stands in for the two database functions; database/tests/rls-smoke.sql tests the real ones.
+  let status: MessageStatus;
+  let calls: { path: string; body: unknown }[];
+  beforeEach(() => {
+    status = 'APPROVED_WAITING';
+    calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      const body = JSON.parse(String(init?.body));
+      calls.push({ path, body });
+      const [from, to] = path.endsWith('/undo_mark_draft_sent')
+        ? ['SENT', 'APPROVED_WAITING'] as const : ['APPROVED_WAITING', 'SENT'] as const;
+      if (status !== from) return json({ code: 'P0001', message: 'Draft is unavailable. Refresh the queue.' }, 400);
+      status = to;
+      return json(body.draft_id);
+    }));
+  });
+
+  it('marks an approved draft with one database call, and undoes it with another', async () => {
+    expect(await MessagesSDK.markSent('draft-1')).toEqual({ success: true, data: undefined, error: null });
+    expect(status).toBe('SENT');
+    expect(await MessagesSDK.undoMarkSent('draft-1')).toEqual({ success: true, data: undefined, error: null });
+    expect(status).toBe('APPROVED_WAITING');
+    expect(calls).toEqual([
+      { path: '/rest/v1/rpc/mark_draft_sent', body: { draft_id: 'draft-1' } },
+      { path: '/rest/v1/rpc/undo_mark_draft_sent', body: { draft_id: 'draft-1' } },
+    ]);
+  });
+
+  it.each(['WAITING_FOR_REVIEW', 'SENT', 'CANCELLED', 'FAILED', 'PENDING_GENERATION'] as const)(
+    'reports the refusal for a %s draft', async from => {
+      status = from;
+      const result = await MessagesSDK.markSent('draft-1');
+      expect(result.success).toBe(false);
+      expect(result.error?.message).toBe('Draft is unavailable. Refresh the queue.');
+      expect(status).toBe(from);
+    });
+
+  // supabase-js reports an empty 404 (a proxy's, say) as a success with no data.
+  it.each(['markSent', 'undoMarkSent'] as const)('does not take an unconfirmed %s for a success', async action => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    const result = await MessagesSDK[action]('draft-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/did not confirm/);
+  });
+
+  it('reports a refused undo', async () => {
+    const result = await MessagesSDK.undoMarkSent('draft-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('Draft is unavailable. Refresh the queue.');
   });
 });

@@ -17,14 +17,16 @@ const draft: DraftWithContext = {
 const approveDraft = vi.fn();
 const rejectDraft = vi.fn();
 const updateDraft = vi.fn();
+const markSent = vi.fn();
+const undoMarkSent = vi.fn();
 const refetch = vi.fn();
 
 describe('ReviewQueue', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     vi.mocked(useDrafts).mockReturnValue({
       drafts: [draft], isLoading: false, isGenerating: false, error: null,
-      approveDraft, rejectDraft, updateDraft, refetch, generateDraft: vi.fn(),
+      approveDraft, rejectDraft, updateDraft, markSent, undoMarkSent, refetch, generateDraft: vi.fn(),
     });
   });
 
@@ -33,8 +35,20 @@ describe('ReviewQueue', () => {
     render(<ReviewQueue />);
     expect(screen.getByRole('alert')).toHaveTextContent('Database unavailable');
     expect(screen.queryByText('No drafts yet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^0/)).not.toBeInTheDocument();
+    expect(screen.getByText('– Pending')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('does not say all caught up while the queue could not be refreshed', () => {
+    vi.mocked(useDrafts).mockReturnValue({
+      ...useDrafts(), drafts: [{ ...draft, status: 'APPROVED_WAITING' }], error: 'Database unavailable',
+    });
+    render(<ReviewQueue />);
+    fireEvent.click(screen.getByRole('button', { name: 'Needs Review' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Database unavailable');
+    expect(screen.queryByText('All caught up!')).not.toBeInTheDocument();
   });
 
   it('shows approval failure without a success message and unlocks the action', async () => {
@@ -63,6 +77,65 @@ describe('ReviewQueue', () => {
     expect(await screen.findByText('Save failed')).toBeInTheDocument();
     expect(screen.getByRole('textbox')).toHaveValue('Revised message');
     expect(screen.getByRole('button', { name: /Save Changes/ })).toBeEnabled();
+  });
+
+  describe('mark as sent', () => {
+    beforeEach(() => {
+      vi.mocked(useDrafts).mockReturnValue({ ...useDrafts(), drafts: [{ ...draft, status: 'APPROVED_WAITING' }] });
+    });
+
+    it('confirms what was recorded and offers Undo', async () => {
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as sent' }));
+      expect(await screen.findByText('Marked as sent by you. Contact with Alex logged.')).toBeInTheDocument();
+      expect(markSent).toHaveBeenCalledExactlyOnceWith('draft-1');
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(await screen.findByText('No longer marked as sent. Contact log removed.')).toBeInTheDocument();
+      expect(undoMarkSent).toHaveBeenCalledExactlyOnceWith('draft-1');
+    });
+
+    it('shows a failure without a success message or Undo, and unlocks the action', async () => {
+      markSent.mockRejectedValue(new Error('Draft is unavailable or not approved. Refresh the queue.'));
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as sent' }));
+      expect(await screen.findByText(/not approved/)).toBeInTheDocument();
+      expect(screen.queryByText(/Marked as sent/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Mark as sent' })).toBeEnabled();
+    });
+
+    it('sends one request while a mark is being saved', async () => {
+      let finish!: () => void;
+      markSent.mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+      render(<ReviewQueue />);
+      const button = screen.getByRole('button', { name: 'Mark as sent' });
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(markSent).toHaveBeenCalledTimes(1);
+      expect(button).toBeDisabled();
+      finish();
+      await waitFor(() => expect(button).toBeEnabled());
+    });
+
+    it('undoes even while another change is being saved', async () => {
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as sent' }));
+      const undo = await screen.findByRole('button', { name: 'Undo' });
+      rejectDraft.mockImplementation(() => new Promise<void>(() => {}));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel draft' }));
+      fireEvent.click(undo);
+      expect(undoMarkSent).toHaveBeenCalledOnce();
+    });
+
+    it('lets the user retry an undo that failed', async () => {
+      undoMarkSent.mockRejectedValueOnce(new Error('Network down'));
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as sent' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+      expect(await screen.findByText('Could not undo: Network down')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('No longer marked as sent. Contact log removed.')).toBeInTheDocument();
+    });
   });
 
   it('prevents duplicate approvals until the request finishes', async () => {

@@ -47,6 +47,7 @@ describe('LogContactPanel', () => {
 
     await act(async () => { finish(true); });
     expect(screen.queryByLabelText('Type')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add type or note' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
     expect(screen.getByLabelText('Type')).toHaveValue('MESSAGE_SENT');
     expect(screen.getByLabelText('Note (optional)')).toHaveValue('');
@@ -72,5 +73,46 @@ describe('LogContactPanel', () => {
   it('disables actions while saving', () => {
     render(<LogContactPanel defaultLabel="Message sent" onLog={vi.fn()} isLogging />);
     expect(screen.getByRole('button', { name: /Logging/ })).toBeDisabled();
+  });
+});
+
+describe('LogContactPanel details', () => {
+  const open = (props: Partial<Parameters<typeof LogContactPanel>[0]> = {}) => {
+    const onLog = vi.fn().mockResolvedValue(true);
+    render(<LogContactPanel defaultLabel="Message sent via SMS" onLog={onLog} {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    return onLog;
+  };
+
+  it('closes on Escape and gives focus back to the button that opened it', () => {
+    open();
+    // The opening button is gone, so focus moves into the panel; Escape works from there.
+    expect(screen.getByLabelText('Type')).toHaveFocus();
+    fireEvent.keyDown(screen.getByLabelText('Type'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Type')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add type or note' })).toHaveFocus();
+  });
+
+  it('stays open on Escape while a log is being saved', () => {
+    const { rerender } = render(<LogContactPanel defaultLabel="Message sent" onLog={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    rerender(<LogContactPanel defaultLabel="Message sent" onLog={vi.fn()} isLogging />);
+    fireEvent.keyDown(screen.getByLabelText('Type'), { key: 'Escape' });
+    expect(screen.getByLabelText('Type')).toBeInTheDocument();
+  });
+
+  it('hides the one-tap button while the details are open, so a typed note is not left out', () => {
+    open();
+    expect(screen.queryByRole('button', { name: 'Log contact' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Log contact' })).toBeInTheDocument();
+  });
+
+  it('tells the page when the details open and close', () => {
+    const onOpenChange = vi.fn();
+    open({ onOpenChange });
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 });

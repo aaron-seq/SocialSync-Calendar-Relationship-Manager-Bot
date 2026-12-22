@@ -20,6 +20,10 @@ import { logger } from '@/lib/logger';
 import { TagsInput } from '@/components/forms/tags-input';
 import { normalizeTags } from '@/utils/tags';
 
+/** healthScore is left out when it is calculated, so an edit never writes it back. */
+export type ContactFormData =
+  Omit<Contact, 'id' | 'createdAt' | 'updatedAt' | 'healthScore'> & Partial<Pick<Contact, 'healthScore'>>;
+
 interface ContactFormProps {
   /** Whether the modal is open */
   isOpen: boolean;
@@ -31,7 +35,7 @@ interface ContactFormProps {
    * Saves the form data. The form waits for it, closes when it resolves, and
    * stays open with the input intact when it rejects.
    */
-  onSubmit: (contact: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'>) => void | Promise<void>;
+  onSubmit: (contact: ContactFormData) => void | Promise<void>;
   
   /** Optional contact to edit (creates new if not provided) */
   editContact?: Contact;
@@ -56,8 +60,8 @@ const RELATION_TYPES: { value: RelationType; label: string }[] = [
 
 const AUTO_POLICIES: { value: AutoPolicy; label: string; description: string }[] = [
   { value: 'ALWAYS_REVIEW', label: 'Always Review', description: 'Require approval for all messages' },
-  { value: 'AUTO_SEND_LOW_RISK', label: 'Smart Auto-Send', description: 'Auto-send low-risk events only' },
-  { value: 'ALWAYS_AUTO_SEND', label: 'Always Auto-Send', description: 'Never require approval' },
+  { value: 'AUTO_SEND_LOW_RISK', label: 'Smart Approval', description: 'AI drafts for low and medium significance events skip review. Nothing is sent.' },
+  { value: 'ALWAYS_AUTO_SEND', label: 'Skip Review', description: 'AI drafts go straight to Approved. Nothing is sent.' },
 ];
 
 const CHANNELS: { value: Channel; label: string }[] = [
@@ -69,6 +73,9 @@ const CHANNELS: { value: Channel; label: string }[] = [
 
 export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggestions = [] }: ContactFormProps) {
   const isEditing = Boolean(editContact);
+  // With a last-contact date the score is recalculated on every read, so a
+  // value set here would be ignored.
+  const isScoreCalculated = Boolean(editContact?.lastInteractionDate);
   
   // Form state
   const [fullName, setFullName] = useState('');
@@ -144,6 +151,9 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
     }
     
     setErrors(newErrors);
+    // The form scrolls, so the message can be out of view.
+    const firstInvalid = newErrors.fullName ? 'fullName' : newErrors.phoneNumber ? 'phone' : 'email';
+    if (Object.keys(newErrors).length > 0) document.getElementById(firstInvalid)?.focus();
     return Object.keys(newErrors).length === 0;
   };
 
@@ -159,24 +169,25 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
     setSubmitError(null);
     
     try {
-      const contactData: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'> = {
-        userId: 'user', // Will be set by the BLoC layer
+      const contactData: ContactFormData = {
+        userId: 'user', // ContactsSDK sets the real one
         fullName: fullName.trim(),
-        nickname: nickname.trim() || undefined,
-        phoneNumber: phoneNumber.trim() || undefined,
-        email: email.trim() || undefined,
-        instagramHandle: instagramHandle.trim() || undefined,
+        // Blank means "clear it": undefined would leave the old value in place.
+        nickname: nickname.trim(),
+        phoneNumber: phoneNumber.trim(),
+        email: email.trim(),
+        instagramHandle: instagramHandle.trim(),
         relationType,
         intimacyLevel,
         defaultChannel,
         defaultAutoPolicy,
-        healthScore,
+        ...(isScoreCalculated ? {} : { healthScore }),
         ghostingRiskScore: editContact?.ghostingRiskScore ?? 0,
-        notes: notes.trim() || undefined,
+        notes: notes.trim(),
         tags: editContact && !tagsEdited ? editContact.tags : tags,
       };
       
-      logger.info(isEditing ? 'Updating contact' : 'Creating contact', { fullName });
+      logger.info(isEditing ? 'Updating contact' : 'Creating contact');
       await onSubmit(contactData);
       onClose();
     } catch (error) {
@@ -397,31 +408,39 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
           
           {/* Health Score */}
           <div>
-            <label htmlFor="healthScore" className="block text-sm text-moon-dust mb-1">
+            <label htmlFor={isScoreCalculated ? undefined : 'healthScore'} className="block text-sm text-moon-dust mb-1">
               <Heart className="inline w-4 h-4 mr-1" />
               Relationship Health: <span className={cn(
                 healthScore >= 70 ? 'text-cyber-emerald' :
                 healthScore >= 40 ? 'text-solar-amber' : 'text-toxic-rose'
               )}>{healthScore}%</span>
             </label>
-            <input
-              id="healthScore"
-              type="range"
-              min="0"
-              max="100"
-              value={healthScore}
-              onChange={(e) => setHealthScore(Number(e.target.value))}
-              className={cn(
-                'w-full',
-                healthScore >= 70 ? 'accent-cyber-emerald' :
-                healthScore >= 40 ? 'accent-solar-amber' : 'accent-toxic-rose'
-              )}
-            />
-            <div className="flex justify-between text-xs text-moon-dust/50">
-              <span>Critical</span>
-              <span>Needs Attention</span>
-              <span>Healthy</span>
-            </div>
+            {isScoreCalculated ? (
+              <p className="text-xs text-moon-dust/50">
+                Worked out from your last contact and intimacy level, so it can't be set by hand.
+              </p>
+            ) : (
+              <>
+                <input
+                  id="healthScore"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={healthScore}
+                  onChange={(e) => setHealthScore(Number(e.target.value))}
+                  className={cn(
+                    'w-full',
+                    healthScore >= 70 ? 'accent-cyber-emerald' :
+                    healthScore >= 40 ? 'accent-solar-amber' : 'accent-toxic-rose'
+                  )}
+                />
+                <div className="flex justify-between text-xs text-moon-dust/50">
+                  <span>Critical</span>
+                  <span>Needs Attention</span>
+                  <span>Healthy</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
         

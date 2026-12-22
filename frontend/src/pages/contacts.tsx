@@ -15,8 +15,11 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { GlassCard, ClickableGlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Modal } from '@/components/ui/modal';
 import { ContactForm } from '@/components/forms/contact-form';
+import type { ContactFormData } from '@/components/forms/contact-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
+import { LoadError } from '@/components/ui/load-error';
 import { cn, getHealthColor, getAutomationPolicyStyle } from '@/lib/utils';
 import {
   useContacts,
@@ -33,14 +36,13 @@ import { useDrafts } from '@/bloc/messages/messages.bloc';
 import {
   useInteractions,
   defaultInteractionFor,
-  interactionTypeLabel,
   InteractionNotSyncedError,
 } from '@/bloc/interactions/interactions.bloc';
 import type { QuickLogOptions } from '@/bloc/interactions/interactions.bloc';
 import { LogContactButton } from '@/components/contacts/log-contact-button';
 import { LogContactPanel } from '@/components/contacts/log-contact-panel';
 import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
-import { platformLabel } from '@/utils/interaction-labels';
+import { interactionTypeLabel, platformLabel } from '@/utils/interaction-labels';
 import { DueChip } from '@/components/contacts/due-chip';
 import { getCadence } from '@/utils/cadence';
 import { getFrequencyDescription } from '@/utils/relationship-math';
@@ -73,10 +75,9 @@ export function Contacts() {
   const navigate = useNavigate();
   const { contacts, isLoading, error: contactsError, addContact, updateContact, deleteContact, refetch } = useContacts();
   const { selectedContact: selectedSnapshot, select, clear } = useSelectedContact();
-  // Prefer the freshest copy from the list, so a new log updates the panel.
-  const selectedContact = selectedSnapshot
-    ? contacts.find(c => c.id === selectedSnapshot.id) ?? selectedSnapshot
-    : null;
+  // The copy in the list, so a new log updates the panel and a contact deleted
+  // on another device closes it.
+  const selectedContact = contacts.find(c => c.id === selectedSnapshot?.id) ?? null;
   const interactions = useInteractions(selectedContact?.id, { onChange: refetch });
   const { generateDraft, isGenerating } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
@@ -89,9 +90,16 @@ export function Contacts() {
   }));
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | undefined>(undefined);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState<string | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [contactToDelete, setContactToDelete] = useState<Contact | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isLogPanelOpen, setIsLogPanelOpen] = useState(false);
   
   const allTags = collectTags(contacts);
+  // The last contact with the chosen tag lost it: the menu can't show the tag
+  // any more, so stop filtering by it.
+  if (filters.tag && !allTags.includes(filters.tag)) setFilters({ ...filters, tag: null });
   // Search and filters live in the contacts bloc.
   const filteredContacts = filterContacts(filterContactsByQuery(contacts, searchQuery), filters);
   
@@ -105,7 +113,7 @@ export function Contacts() {
     setIsFormOpen(true);
   };
   
-  const handleFormSubmit = async (contactData: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const handleFormSubmit = async (contactData: ContactFormData) => {
     // Await before reporting success — these hit the network and can fail.
     // Rethrow on failure so the form stays open with the user's input.
     try {
@@ -126,16 +134,26 @@ export function Contacts() {
     }
   };
 
+  const askToDeleteContact = (contact: Contact) => {
+    setDeleteError(null);
+    setContactToDelete(contact);
+  };
+
+  // Only runs from the confirm button. A failure keeps the dialog open to retry.
   const handleDeleteContact = async (id: string) => {
+    setIsDeleting(true);
+    setDeleteError(null);
     try {
       await deleteContact(id);
       addToast({ type: 'success', message: 'Contact deleted' });
-      setShowDeleteConfirm(null);
+      setContactToDelete(null);
       if (selectedContact?.id === id) {
         clear();
       }
     } catch (err) {
-      addToast({ type: 'error', message: (err as Error).message || 'Could not delete contact' });
+      setDeleteError((err as Error).message || 'Could not delete contact');
+    } finally {
+      setIsDeleting(false);
     }
   };
   
@@ -197,13 +215,12 @@ export function Contacts() {
     
     addToast({ type: 'info', message: `Generating draft for ${selectedContact.fullName}...` });
     
-    const draft = await generateDraft(selectedContact.id);
-    
-    if (draft) {
+    try {
+      await generateDraft(selectedContact.id);
       addToast({ type: 'success', message: 'Draft created! Redirecting to War Room...' });
       setTimeout(() => navigate('/review'), 1000);
-    } else {
-      addToast({ type: 'error', message: 'Failed to generate draft' });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Failed to generate draft' });
     }
   };
   
@@ -228,9 +245,11 @@ export function Contacts() {
             <Users className="w-6 h-6 text-neon-violet" />
             Contacts
           </h1>
-          <p className="text-moon-dust mt-1">
-            {contacts.length} {contacts.length === 1 ? 'person' : 'people'} in your network
-          </p>
+          {(contacts.length > 0 || !contactsError) && (
+            <p className="text-moon-dust mt-1">
+              {contacts.length} {contacts.length === 1 ? 'person' : 'people'} in your network
+            </p>
+          )}
         </div>
         
         <button className="btn-neon-solid flex items-center gap-2" onClick={handleAddContact}>
@@ -240,9 +259,7 @@ export function Contacts() {
       </div>
       
       {contactsError && (
-        <div role="alert" className="px-4 py-3 rounded-xl bg-toxic-rose/10 border border-toxic-rose/30 text-sm text-toxic-rose">
-          {contacts.length > 0 ? 'Could not refresh contacts' : 'Could not load contacts'}: {contactsError}
-        </div>
+        <LoadError what="contacts" error={contactsError} stale={contacts.length > 0} onRetry={refetch} />
       )}
 
       {/* Search & Filter */}
@@ -264,7 +281,7 @@ export function Contacts() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Contact List - 2 columns */}
         <div className="lg:col-span-2 space-y-3">
-          {filteredContacts.length === 0 && contacts.length === 0 && (
+          {contacts.length === 0 && !contactsError && (
             <EmptyState
               icon={Users}
               title="No contacts yet"
@@ -291,6 +308,8 @@ export function Contacts() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.05 }}
+                // Each row is its own layer, so an open menu would sit behind the next one.
+                className={cn(openMenuId === contact.id && 'relative z-10')}
               >
                 <ClickableGlassCard
                   className={cn(
@@ -299,7 +318,8 @@ export function Contacts() {
                   )}
                   onClick={() => handleContactClick(contact)}
                 >
-                  <div className="flex items-center gap-4">
+                  {/* On phones the score and buttons go on a second line, so the name fits. */}
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-4">
                     {/* Avatar */}
                     <div className="w-12 h-12 rounded-xl bg-gradient-neon flex items-center justify-center flex-shrink-0">
                       <span className="text-lg font-bold text-white">
@@ -308,7 +328,7 @@ export function Contacts() {
                     </div>
                     
                     {/* Info */}
-                    <div className="flex-1 min-w-0">
+                    <div className="flex-1 basis-[calc(100%-4.5rem)] sm:basis-0 min-w-0">
                       <div className="flex items-center gap-2">
                         <h3 className="font-medium text-starlight truncate">
                           {contact.fullName}
@@ -342,7 +362,7 @@ export function Contacts() {
                     </div>
                     
                     {/* Health Score */}
-                    <div className="text-right">
+                    <div className="mr-auto sm:mr-0 sm:text-right">
                       <div className="flex items-center gap-1">
                         {contact.healthScore > 50 ? (
                           <TrendingUp className="w-3 h-3 text-cyber-emerald" />
@@ -362,35 +382,39 @@ export function Contacts() {
                       </span>
                     </div>
                     
-                    <LogContactButton
-                      contactName={contact.fullName}
-                      onLog={() => { void handleQuickLog(contact); }}
-                      isLogging={interactions.isLogging(contact.id)}
-                    />
+                    {/* Hidden while this contact's log details are open: Save log includes the note. */}
+                    {!(isLogPanelOpen && selectedContact?.id === contact.id) && (
+                      <LogContactButton
+                        contactName={contact.fullName}
+                        onLog={() => { void handleQuickLog(contact); }}
+                        isLogging={interactions.isLogging(contact.id)}
+                      />
+                    )}
 
                     {/* More Button */}
                     <div className="relative">
                       <button 
+                        aria-label={`More actions for ${contact.fullName}`}
                         className="p-2 rounded-lg hover:bg-white/5 transition-colors"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setShowDeleteConfirm(showDeleteConfirm === contact.id ? null : contact.id);
+                          setOpenMenuId(openMenuId === contact.id ? null : contact.id);
                         }}
                       >
                         <MoreHorizontal className="w-4 h-4 text-moon-dust" />
                       </button>
                       
-                      {showDeleteConfirm === contact.id && (
+                      {openMenuId === contact.id && (
                         <motion.div
                           initial={{ opacity: 0, scale: 0.95 }}
                           animate={{ opacity: 1, scale: 1 }}
-                          className="absolute right-0 top-full mt-1 z-10 glass-card rounded-xl p-2 min-w-32"
+                          className="absolute right-0 top-full mt-1 z-10 glass-card bg-void-slate/95 rounded-xl p-2 min-w-32"
                         >
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               handleEditContact(contact);
-                              setShowDeleteConfirm(null);
+                              setOpenMenuId(null);
                             }}
                             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-starlight hover:bg-white/5 rounded-lg transition-colors"
                           >
@@ -400,7 +424,8 @@ export function Contacts() {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleDeleteContact(contact.id);
+                              askToDeleteContact(contact);
+                              setOpenMenuId(null);
                             }}
                             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-toxic-rose hover:bg-toxic-rose/10 rounded-lg transition-colors"
                           >
@@ -509,12 +534,14 @@ export function Contacts() {
                     defaultType={defaultInteractionFor(selectedContact).interactionType}
                     onLog={(options) => handleQuickLog(selectedContact, options)}
                     isLogging={interactions.isLogging(selectedContact.id)}
+                    onOpenChange={setIsLogPanelOpen}
                   />
                   <InteractionTimeline
                     logs={interactions.logs}
                     isLoading={interactions.isLoading}
                     error={interactions.error}
-                    onDelete={(id) => { void handleDeleteLog(id); }}
+                    onRetry={interactions.refetch}
+                    onDelete={handleDeleteLog}
                   />
                 </div>
 
@@ -533,7 +560,7 @@ export function Contacts() {
                     ) : (
                       <>
                         <MessageSquare className="w-4 h-4" />
-                        Send Message
+                        Generate Draft
                       </>
                     )}
                   </button>
@@ -555,6 +582,45 @@ export function Contacts() {
         </div>
       </div>
       
+      {/* Delete confirmation */}
+      <Modal
+        isOpen={contactToDelete !== null}
+        // Closing mid-delete would hide how it ended.
+        onClose={isDeleting ? () => {} : () => setContactToDelete(null)}
+        title={`Delete ${contactToDelete?.fullName}?`}
+        maxWidth="max-w-md"
+      >
+        {contactToDelete && (
+          <>
+            <p className="text-sm text-moon-dust">
+              Their occasions, drafts and contact log are deleted too. This can't be undone.
+            </p>
+            {deleteError && (
+              <p role="alert" className="mt-4 text-sm text-toxic-rose">Not deleted: {deleteError}</p>
+            )}
+            <div className="flex gap-3 pt-6">
+              <button
+                type="button"
+                autoFocus
+                className="flex-1 btn-neon"
+                onClick={() => setContactToDelete(null)}
+                disabled={isDeleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="flex-1 btn-neon text-toxic-rose border-toxic-rose/30 hover:bg-toxic-rose/10"
+                onClick={() => { void handleDeleteContact(contactToDelete.id); }}
+                disabled={isDeleting}
+              >
+                {isDeleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </>
+        )}
+      </Modal>
+
       {/* Contact Form Modal */}
       <ContactForm
         isOpen={isFormOpen}

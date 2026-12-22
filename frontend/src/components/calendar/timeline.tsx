@@ -1,23 +1,18 @@
 import { motion } from 'framer-motion'
 import { format, isToday, isTomorrow, isValid, parseISO } from 'date-fns'
 import { GlassCard } from '@/components/ui/glass-card'
+import { calculateDaysUntil } from '@/bloc/events/events.bloc'
 import { cn } from '@/lib/utils'
+import { turningAge } from '@/utils/date-logic'
+import type { EventWithContact } from '@/types'
 import { Gift, Heart, Briefcase, GraduationCap, Home, Baby, Star, Calendar as CalendarIcon } from 'lucide-react'
 
-interface Event {
-  id: string
-  contactId: string
-  contactName: string
-  eventType: string
-  eventName?: string
-  eventDate: string
-  significanceLevel: 'LOW' | 'MEDIUM' | 'HIGH'
+interface TimelineProps {
+  events: EventWithContact[]
+  onEventClick?: (event: EventWithContact) => void
 }
 
-interface TimelineProps {
-  events: Event[]
-  onEventClick?: (event: Event) => void
-}
+const relativeDays = new Intl.RelativeTimeFormat('en')
 
 const eventIcons: Record<string, typeof Gift> = {
   BIRTHDAY: Gift,
@@ -44,7 +39,7 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
     if (!acc[day]) acc[day] = []
     acc[day].push(event)
     return acc
-  }, {} as Record<string, Event[]>)
+  }, {} as Record<string, EventWithContact[]>)
   
   // Get sorted dates
   const sortedDates = Object.keys(eventsByDate).sort()
@@ -98,9 +93,11 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
               </div>
               
               {/* Events for this date */}
-              <div className="ml-20 space-y-3">
+              <div className="ml-12 sm:ml-20 space-y-3">
                 {eventsByDate[date].map((event, eventIndex) => {
                   const Icon = eventIcons[event.eventType] || CalendarIcon
+                  const daysUntil = calculateDaysUntil(event.eventDate)
+                  const age = turningAge(event, dateObj)
                   
                   return (
                     <motion.div
@@ -115,22 +112,27 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
                         onClick={() => onEventClick?.(event)}
                         whileHover={{ x: 4 }}
                       >
-                        <div className="flex items-center gap-4">
+                        {/* On phones the details go below the icon and badge, so the name fits. */}
+                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-x-4 gap-y-2">
                           {/* Event Icon */}
                           <div className={cn(
-                            'w-10 h-10 rounded-xl flex items-center justify-center',
+                            'w-10 h-10 flex-shrink-0 rounded-xl flex items-center justify-center',
                             significanceColors[event.significanceLevel]
                           )}>
                             <Icon className="w-5 h-5" />
                           </div>
                           
                           {/* Event Details */}
-                          <div className="flex-1 min-w-0">
+                          <div className="order-last sm:order-none basis-full sm:basis-0 grow min-w-0">
                             <h4 className="font-medium text-starlight truncate">
                               {event.contactName}
                             </h4>
                             <p className="text-sm text-moon-dust truncate">
                               {event.eventName || event.eventType}
+                            </p>
+                            <p className="text-xs text-neon-violet font-medium">
+                              {daysUntil === 0 ? 'Today' : relativeDays.format(daysUntil, 'day')}
+                              {age !== null && ` · ${daysUntil < 0 ? 'Turned' : 'Turns'} ${age}`}
                             </p>
                           </div>
                           

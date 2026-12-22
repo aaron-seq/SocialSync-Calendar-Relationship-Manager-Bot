@@ -22,6 +22,7 @@ const bob = make({ fullName: 'Bob Stone', tags: ['family'], relationType: 'FAMIL
   lastInteractionDate: subDays(NOW, 30).toISOString() });
 const cara = make({ fullName: 'Cara Diaz', relationType: 'FRIEND', lastInteractionDate: subDays(NOW, 2).toISOString() });
 const dev = make({ fullName: 'Dev Rao', relationType: 'FRIEND' });
+const jose = make({ fullName: 'José Núñez', tags: ['café'] });
 const all = [alice, bob, cara, dev];
 
 describe('filterContactsByQuery (search)', () => {
@@ -33,6 +34,16 @@ describe('filterContactsByQuery (search)', () => {
     ['surrounding spaces', '  stone ', [bob]],
   ])('matches %s', (_label, query, expected) => {
     expect(filterContactsByQuery(all, query)).toEqual(expected);
+  });
+
+  it.each([
+    ['a name typed without accents', 'jose nunez', jose],
+    ['a name typed with accents', 'JOSÉ', jose],
+    ['a tag typed without accents', 'cafe', jose],
+    ['a tag typed as #tag', '#famil', bob],
+    ['an accented #tag', '#Café', jose],
+  ])('matches %s', (_label, query, expected) => {
+    expect(filterContactsByQuery([...all, jose], query)).toEqual([expected]);
   });
 
   it('returns everyone for an empty query and nobody for a miss', () => {

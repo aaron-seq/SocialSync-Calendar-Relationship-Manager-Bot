@@ -1,7 +1,18 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Contact } from '@/types';
+import { EventsSDK } from '@/services/eventsSDK';
 import { EventForm } from './event-form';
+
+// Exercise the real Supabase query builder against a disposable HTTP fixture.
+vi.mock('@/services/supabase.service', async () => {
+  const { createClient } = await import('@supabase/supabase-js');
+  const client = createClient('http://localhost:54321', 'test-anon-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: (...args) => fetch(...args) },
+  });
+  return { getSupabaseClient: () => client };
+});
 
 const contact: Contact = {
   id: 'c1', userId: 'u1', fullName: 'Jamie Rivera', relationType: 'FRIEND', intimacyLevel: 5,
@@ -24,6 +35,17 @@ function fillAndSubmit() {
 }
 
 describe('EventForm submit', () => {
+  it('opens clean after a failed save was closed', async () => {
+    const props = { onClose: vi.fn(), onSubmit: vi.fn().mockRejectedValue(new Error('Network down')), contacts: [contact] };
+    const { rerender } = render(<EventForm isOpen {...props} />);
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    rerender(<EventForm isOpen={false} {...props} />);
+    rerender(<EventForm isOpen {...props} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Event Date/)).toHaveValue('');
+  });
+
   it('stays open while the save is pending and closes once it succeeds', async () => {
     const save = deferred();
     const onClose = vi.fn();
@@ -67,5 +89,29 @@ describe('EventForm closing while saving', () => {
 
     await act(async () => save.resolve());
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EventForm automation override', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('does not promise sending', () => {
+    render(<EventForm isOpen onClose={vi.fn()} onSubmit={vi.fn()} contacts={[contact]} />);
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/auto-send/i);
+  });
+
+  it.each(['FORCE_REVIEW', 'FORCE_AUTO'])('saves %s to the events row', async override => {
+    let saved: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      saved = JSON.parse(String(init?.body));
+      return new Response(JSON.stringify({ ...saved, id: 'e1' }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    }));
+    render(
+      <EventForm isOpen onClose={vi.fn()} contacts={[contact]}
+        onSubmit={async data => { await EventsSDK.createEvent(data); }} />
+    );
+    fireEvent.change(screen.getByDisplayValue(/Use Contact Default/), { target: { value: override } });
+    fillAndSubmit();
+    await waitFor(() => expect(saved.automation_override).toBe(override));
   });
 });

@@ -10,6 +10,10 @@ interface NotificationBellProps {
   criticalContacts: Contact[]
   /** Drafts sitting in the review queue. */
   pendingDrafts: DraftWithContext[]
+  /** Contacts or drafts failed to load, so an empty list proves nothing. */
+  loadFailed: boolean
+  /** Contacts or drafts are still loading for the first time. */
+  isLoading: boolean
 }
 
 type Permission = 'default' | 'granted' | 'denied' | 'unsupported'
@@ -26,7 +30,7 @@ function readPermission(): Permission {
  * drafts awaiting review — and lets the user grant browser notification
  * permission, which is what useReminders needs to fire event reminders.
  */
-export function NotificationBell({ criticalContacts, pendingDrafts }: NotificationBellProps) {
+export function NotificationBell({ criticalContacts, pendingDrafts, loadFailed, isLoading }: NotificationBellProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [permission, setPermission] = useState<Permission>(readPermission)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -103,7 +107,7 @@ export function NotificationBell({ criticalContacts, pendingDrafts }: Notificati
 
             {total === 0 && (
               <p className="px-4 py-6 text-sm text-moon-dust text-center">
-                Nothing needs your attention.
+                {loadFailed ? 'Could not load your latest data.' : isLoading ? 'Loading…' : 'Nothing needs your attention.'}
               </p>
             )}
 

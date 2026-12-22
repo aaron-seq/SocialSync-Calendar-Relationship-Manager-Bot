@@ -16,7 +16,7 @@ vi.mock('@/bloc/interactions/interactions.bloc', async importOriginal => ({
   useInteractions: vi.fn(),
 }));
 vi.mock('@/bloc/messages/messages.bloc', () => ({
-  useDrafts: () => ({ generateDraft: vi.fn(), isGenerating: false }),
+  useDrafts: () => ({ generateDraft, isGenerating: false }),
 }));
 
 const base: Contact = {
@@ -32,6 +32,8 @@ const timeline: InteractionLog[] = [
     interactionDate: '2026-06-15T12:00:00', createdAt: '' },
 ];
 
+const generateDraft = vi.fn();
+const deleteContact = vi.fn();
 const quickLog = vi.fn();
 const undo = vi.fn();
 const remove = vi.fn();
@@ -46,9 +48,10 @@ beforeEach(() => {
   quickLog.mockResolvedValue({ ...timeline[0], id: 'l2' });
   undo.mockResolvedValue(undefined);
   remove.mockResolvedValue(undefined);
+  deleteContact.mockResolvedValue(true);
   vi.mocked(useContacts).mockReturnValue({
     contacts: [base, second], isLoading: false, error: null, refetch,
-    addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
+    addContact: vi.fn(), updateContact: vi.fn(), deleteContact,
   });
   vi.mocked(useInteractions).mockImplementation((contactId) => ({
     logs: contactId ? timeline : [], isLoading: false, error: null, isLogging: () => false,
@@ -221,5 +224,130 @@ describe('Contacts page: search, tags and filters', () => {
     expect(screen.getByRole('button', { name: 'Filter (1 on)' })).toBeInTheDocument();
     expect(screen.getByText('Sam Lee')).toBeInTheDocument();
     expect(screen.queryByText('Alex Kim')).not.toBeInTheDocument();
+  });
+});
+
+describe('Contacts page: deleting a contact', () => {
+  const askToDelete = () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Sam Lee' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  };
+  const confirm = () => within(screen.getByRole('dialog')).getByRole('button', { name: /^Delet/ });
+
+  it('asks first, names the contact and what goes with it, and focuses Cancel', () => {
+    askToDelete();
+    expect(deleteContact).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('dialog', { name: 'Delete Sam Lee?' });
+    expect(dialog).toHaveTextContent('Their occasions, drafts and contact log are deleted too.');
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+  });
+
+  it('deletes once confirmed, and a second click while deleting does nothing', async () => {
+    let finish!: () => void;
+    deleteContact.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+    askToDelete();
+    fireEvent.click(confirm());
+    expect(deleteContact).toHaveBeenCalledWith('c2');
+    expect(confirm()).toBeDisabled();
+    fireEvent.click(confirm());
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    finish();
+    expect(await screen.findByText('Contact deleted')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(deleteContact).toHaveBeenCalledOnce();
+  });
+
+  it('takes no more clicks once it is closing', async () => {
+    askToDelete();
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(dialog).toHaveStyle({ pointerEvents: 'none' }));
+  });
+
+  it('closes the details of a contact that is no longer in the list', () => {
+    const { rerender } = renderPage();
+    fireEvent.click(screen.getByText('Sam Lee'));
+    expect(screen.getByRole('button', { name: 'Generate Draft' })).toBeInTheDocument();
+    // Deleted here or on another device: the refreshed list does not have it.
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [base] });
+    rerender(<MemoryRouter initialEntries={['/contacts']}><Contacts /></MemoryRouter>);
+    expect(screen.queryByText('Sam Lee')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Generate Draft' })).not.toBeInTheDocument();
+  });
+
+  it('shows why a delete failed, keeps the contact and lets the user try again', async () => {
+    deleteContact.mockRejectedValueOnce(new Error('Could not reach the database'));
+    askToDelete();
+    fireEvent.click(confirm());
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Could not reach the database');
+    expect(screen.queryByText('Contact deleted')).not.toBeInTheDocument();
+    expect(screen.getByText('Sam Lee')).toBeInTheDocument();
+
+    fireEvent.click(confirm());
+    expect(await screen.findByText('Contact deleted')).toBeInTheDocument();
+    expect(deleteContact).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+  ])('%s closes the dialog and deletes nothing', async (_label, close) => {
+    askToDelete();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    close();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(deleteContact).not.toHaveBeenCalled();
+  });
+});
+
+describe('Contacts page: failures', () => {
+  it('shows the load error with Retry instead of an empty network', () => {
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [], error: 'offline' });
+    renderPage();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load contacts: offline');
+    expect(screen.queryByText('No contacts yet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/in your network/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it('shows why a draft could not be generated', async () => {
+    generateDraft.mockRejectedValue(new Error('The draft could not be saved'));
+    renderPage();
+    fireEvent.click(screen.getByText('Alex Kim'));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+    expect(await screen.findByText('The draft could not be saved')).toBeInTheDocument();
+  });
+});
+
+describe('Contacts page: tag filter and open log panel', () => {
+  it('clears the tag filter when no contact has the tag any more', () => {
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [{ ...base, tags: ['climbing'] }, second] });
+    const page = <MemoryRouter><Contacts /></MemoryRouter>;
+    const { rerender } = render(page);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.change(screen.getByLabelText('Tag'), { target: { value: 'climbing' } });
+    expect(screen.queryByText('Sam Lee')).not.toBeInTheDocument();
+
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [base, second] });
+    rerender(<MemoryRouter><Contacts /></MemoryRouter>);
+    expect(screen.getByText('Sam Lee')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument();
+  });
+
+  it("hides that contact's one-tap button while its log details are open", () => {
+    renderPage();
+    fireEvent.click(screen.getByText('Alex Kim'));
+    fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
+    expect(screen.queryByRole('button', { name: 'Log contact with Alex Kim' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log contact with Sam Lee' })).toBeInTheDocument();
+
+    // Another contact's panel starts closed, so every row can be logged again.
+    fireEvent.click(screen.getByText('Sam Lee'));
+    expect(screen.getByRole('button', { name: 'Log contact with Alex Kim' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log contact with Sam Lee' })).toBeInTheDocument();
   });
 });

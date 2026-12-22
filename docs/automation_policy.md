@@ -1,6 +1,6 @@
 # Draft approval policy
 
-`MessagesSDK.generateDraft(contactId, eventId?)` evaluates [determineDraftStatus](../frontend/src/utils/automation-policy.ts) before inserting a draft. `APPROVED_WAITING` means approved queue state; no delivery worker or cron job is implemented here.
+`MessagesSDK.generateDraft(contactId, eventId?)` evaluates [determineDraftStatus](../frontend/src/utils/automation-policy.ts) before inserting a draft. `APPROVED_WAITING` means approved queue state; no delivery worker or cron job is implemented here. The app never sends a message: `SENT` means the user confirmed that they sent it themselves ([ADR 2](adr/0002-sent-means-the-user-sent-it.md)).
 
 ## Generation rules
 
@@ -21,17 +21,21 @@ Unknown/null values at an evaluated decision level require review. An ad-hoc che
 
 For example, a `FORCE_REVIEW` promotion requires review even when the contact defaults to automatic approval. A model-generated birthday with `USE_CONTACT_DEFAULT`, `AUTO_SEND_LOW_RISK`, and `MEDIUM` significance is approved. The same birthday generated from a fallback template requires review.
 
+A model reply that is not valid JSON, or has no text in `message` or `content`, is replaced by a fallback template and so requires review.
+
 ## Queue actions
 
 | Action | Allowed source state | Result |
 | --- | --- | --- |
-| Approve | `WAITING_FOR_REVIEW` | `APPROVED_WAITING` |
+| Approve | `WAITING_FOR_REVIEW`, unchanged since it was loaded | `APPROVED_WAITING` |
 | Edit nonblank content | `WAITING_FOR_REVIEW`, `APPROVED_WAITING` | Save trimmed content; set `WAITING_FOR_REVIEW` |
 | Cancel | `WAITING_FOR_REVIEW`, `APPROVED_WAITING` | `CANCELLED` |
+| Mark as sent | `APPROVED_WAITING` | `SENT`; logs one `MESSAGE_SENT` interaction and moves the contact's last-contact date forward to now |
+| Undo mark as sent | `SENT`, with its log still there | `APPROVED_WAITING`; deletes that log and puts the last-contact date back, unless the date has changed since |
 
-Each SDK update filters by ID and allowed status in the same request and verifies one returned row. Zero affected rows produce an error, covering deleted, inaccessible, or ineligible drafts. Terminal states cannot be changed by these SDK actions. The War Room shows failed actions, retains failed edits, offers load retries, and disables actions during a pending request.
+Approve, edit, and cancel filter by ID and allowed status in the same request and verify one returned row. Approve also filters by the `updated_at` the user was shown, so text edited in another tab is not approved unseen. Zero affected rows produce an error, covering deleted, inaccessible, ineligible, or changed drafts. Mark as sent and its undo are the database functions `mark_draft_sent` and `undo_mark_draft_sent`; each makes all its changes in one transaction or raises an error and makes none. Marking the same draft again is refused and logs nothing. `CANCELLED` and `FAILED` drafts cannot be changed by these actions. The War Room shows failed actions, retains failed edits, offers load retries, and disables actions during a pending request.
 
-These are application rules, not database constraints. Direct database clients can bypass the SDK, and concurrent changes within the same allowed state do not use content-version checks. Existing queued drafts are not reclassified by this change. No schema migration is needed. Live RLS/concurrency verification is tracked in [issue #7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7).
+Apart from the two functions, these are application rules, not database constraints. Direct database clients can bypass the SDK, and concurrent edits do not use content-version checks. Row-level security does require that a draft's event, and a contact log's draft, belong to the same contact. Existing queued drafts are not reclassified. Projects created from an earlier schema need `database/migrations/0002_mark_draft_sent.sql`. Live RLS/concurrency verification is tracked in [issue #7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7).
 
 ## Verification
 
@@ -41,4 +45,4 @@ From `frontend/`:
 npm test -- src/services/messagesSDK.test.ts src/utils/automation-policy.test.ts src/bloc/messages/messages.bloc.test.ts src/pages/review-queue.test.tsx src/pages/review-queue.integration.test.tsx src/components/draft-card.test.tsx
 ```
 
-The SDK tests cover all 27 combinations of event override, contact policy, and significance using the real Supabase query builder with mocked HTTP. The `/review` integration test exercises approval, two edits, reapproval, and cancellation through the page and BLoC. [Evidence and limits](engineering-evidence.md).
+`bash database/tests/rls-smoke.sh` tests the two functions and the policies on a local Postgres. The SDK tests cover all 27 combinations of event override, contact policy, and significance using the real Supabase query builder with mocked HTTP. The `/review` integration test exercises approval, two edits, reapproval, and cancellation through the page and BLoC. [Evidence and limits](engineering-evidence.md).

@@ -24,7 +24,7 @@ function builder(table: string) {
   const q: Query = { table, calls: [] };
   queries.push(q);
   const chain: Record<string, unknown> = {};
-  for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'or', 'order', 'limit', 'single']) {
+  for (const method of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'or', 'order', 'limit', 'single', 'maybeSingle']) {
     chain[method] = (...args: unknown[]) => {
       q.calls.push({ method, args });
       return chain;
@@ -82,7 +82,11 @@ describe('InteractionsSDK.list', () => {
     const [q] = queries;
     expect(q.table).toBe('interaction_logs');
     expect(has(q, 'eq', 'contact_id', 'c1')).toBe(true);
-    expect(has(q, 'order', 'interaction_date', { ascending: false })).toBe(true);
+    // Newest first; logs with the same date fall back to when they were saved.
+    expect(q.calls.filter(c => c.method === 'order').map(c => c.args)).toEqual([
+      ['interaction_date', { ascending: false }],
+      ['created_at', { ascending: false }],
+    ]);
     expect(has(q, 'limit', 10)).toBe(true);
   });
 
@@ -124,6 +128,7 @@ describe('InteractionsSDK.log', () => {
     const lookup = queries.find(isNewestLookup)!;
     expect(has(lookup, 'eq', 'contact_id', 'c1')).toBe(true);
     expect(has(lookup, 'neq', 'interaction_type', 'NOTE')).toBe(true);
+    expect(has(lookup, 'order', 'interaction_date', { ascending: false })).toBe(true);
     expect(has(lookup, 'limit', 1)).toBe(true);
 
     const [update] = contactUpdates();
@@ -236,79 +241,244 @@ describe('InteractionsSDK.log', () => {
   });
 });
 
+// -----------------------------------------------------------------------------
+// remove() and undo, against a small stateful fake: one contact row (its
+// last-contact date) plus its interaction_logs.
+// -----------------------------------------------------------------------------
+
+interface LogRow {
+  id: string; contact_id: string; interaction_type: string; interaction_date: string;
+  /** Absent in a project without migration 0002. */
+  previous_last_interaction_date?: string | null;
+}
+
+const eqOf = (q: Query, column: string) => q.calls.find(c => c.method === 'eq' && c.args[0] === column)?.args[1];
+const isLogUpdate = (q: Query) => q.table === 'interaction_logs' && has(q, 'update');
+const isLogRead = (q: Query) => q.table === 'interaction_logs' && !isInsert(q) && !isDelete(q) && !isNewestLookup(q) && !isLogUpdate(q);
+const isContactRead = (q: Query) => q.table === 'contacts' && !has(q, 'update');
+
+let contactDate: string | null;
+let logs: LogRow[];
+/** Return an error to make a request fail; may also change the state first. */
+let failOn: (q: Query) => Error | undefined;
+
+const touch = (id: string, interaction_date: string, interaction_type = 'CALL'): LogRow =>
+  ({ id, contact_id: 'c1', interaction_type, interaction_date });
+
+function matchesContact(q: Query): boolean {
+  if (has(q, 'is', 'last_interaction_date', null)) return contactDate === null;
+  const expected = eqOf(q, 'last_interaction_date');
+  if (expected !== undefined) return contactDate !== null && Date.parse(contactDate) === Date.parse(String(expected));
+  const orFilter = argOf(q, 'or');
+  if (orFilter === undefined) return true;
+  return String(orFilter).split(',').some(part => {
+    if (part === 'last_interaction_date.is.null') return contactDate === null;
+    const m = /^last_interaction_date\.(lt|lte)\."(.+)"$/.exec(part);
+    if (!m || contactDate === null) return false;
+    const [current, bound] = [Date.parse(contactDate), Date.parse(m[2])];
+    return m[1] === 'lt' ? current < bound : current <= bound;
+  });
+}
+
+function resetWorld() {
+  contactDate = null;
+  logs = [];
+  failOn = () => undefined;
+  respond = q => {
+    const error = failOn(q);
+    if (error) return { data: null, error };
+    if (isInsert(q)) {
+      const input = argOf(q, 'insert') as { interaction_type: string; interaction_date: string };
+      const inserted = { id: `log-${logs.length + 1}`, contact_id: 'c1', ...input };
+      logs.push(inserted);
+      return { data: row(inserted), error: null };
+    }
+    if (isNewestLookup(q)) {
+      const skipped = q.calls.filter(c => c.method === 'neq' && c.args[0] === 'id').map(c => c.args[1]);
+      const newest = logs
+        .filter(l => l.interaction_type !== 'NOTE' && !skipped.includes(l.id))
+        .sort((a, b) => Date.parse(b.interaction_date) - Date.parse(a.interaction_date))[0];
+      return { data: newest ? [{ interaction_date: newest.interaction_date }] : [], error: null };
+    }
+    if (isDelete(q)) {
+      const gone = logs.filter(l => l.id === eqOf(q, 'id'));
+      logs = logs.filter(l => l.id !== eqOf(q, 'id'));
+      return { data: gone, error: null };
+    }
+    if (isLogUpdate(q)) {
+      const saved = String(eqOf(q, 'previous_last_interaction_date'));
+      for (const l of logs) {
+        if (l.contact_id === eqOf(q, 'contact_id') && l.previous_last_interaction_date === saved) Object.assign(l, argOf(q, 'update'));
+      }
+      return { data: null, error: null };
+    }
+    if (isLogRead(q)) return { data: logs.find(l => l.id === eqOf(q, 'id')) ?? null, error: null };
+    if (isContactRead(q)) return { data: { last_interaction_date: contactDate }, error: null };
+    if (matchesContact(q)) {
+      contactDate = (argOf(q, 'update') as { last_interaction_date: string | null }).last_interaction_date;
+    }
+    return { data: null, error: null };
+  };
+}
+
 describe('InteractionsSDK.remove', () => {
-  it('deletes the log and recomputes the date from the previous touchpoint', async () => {
-    respond = q => {
-      if (isDelete(q)) return { data: [{ contact_id: 'c1', interaction_type: 'CALL' }], error: null };
-      if (isNewestLookup(q)) return { data: [{ interaction_date: '2026-06-01T09:00:00.000Z' }], error: null };
-      return { data: null, error: null };
-    };
+  const OLD = '2026-06-01T09:00:00+00:00';
+  const NEW = '2026-06-15T12:00:00+00:00';
+  const BY_HAND = '2026-07-01T00:00:00+00:00';
+  const ids = () => logs.map(l => l.id);
 
-    const result = await InteractionsSDK.remove('log-1');
+  beforeEach(() => {
+    resetWorld();
+    logs = [touch('old', OLD), touch('new', NEW)];
+    contactDate = NEW;
+  });
 
+  it('moves the date to the next newest touchpoint when the newest is deleted', async () => {
+    logs.push(touch('memo', '2026-06-20T12:00:00+00:00', 'NOTE'));
+    const result = await InteractionsSDK.remove('new');
     expect(result.success).toBe(true);
-    expect(has(queries.find(isDelete)!, 'eq', 'id', 'log-1')).toBe(true);
-    const [update] = contactUpdates();
-    expect(argOf(update, 'update')).toEqual({ last_interaction_date: '2026-06-01T09:00:00.000Z' });
-    expect(has(update, 'eq', 'id', 'c1')).toBe(true);
-    expect(argOf(update, 'or')).toBeUndefined();
+    expect(ids()).toEqual(['old', 'memo']);
+    expect(contactDate).toBe(OLD);
   });
 
-  it('clears the date when no touchpoint is left', async () => {
-    respond = q => {
-      if (isDelete(q)) return { data: [{ contact_id: 'c1', interaction_type: 'MESSAGE_SENT' }], error: null };
-      if (isNewestLookup(q)) return { data: [], error: null };
-      return { data: null, error: null };
-    };
-
-    await InteractionsSDK.remove('log-1');
-
-    expect(argOf(contactUpdates()[0], 'update')).toEqual({ last_interaction_date: null });
-  });
-
-  it('leaves the date alone when a NOTE is removed', async () => {
-    respond = q => (isDelete(q) ? { data: [{ contact_id: 'c1', interaction_type: 'NOTE' }], error: null } : { data: null, error: null });
-    const result = await InteractionsSDK.remove('log-1');
+  it('leaves the date alone when an older log is deleted', async () => {
+    const result = await InteractionsSDK.remove('old');
     expect(result.success).toBe(true);
-    expect(contactUpdates()).toHaveLength(0);
+    expect(ids()).toEqual(['new']);
+    expect(contactDate).toBe(NEW);
   });
 
-  it('fails when the delete fails, without touching the contact', async () => {
-    respond = q => (isDelete(q) ? { data: null, error: new Error('rls') } : { data: null, error: null });
-    const result = await InteractionsSDK.remove('log-1');
+  it('clears the date when the only touchpoint is deleted', async () => {
+    logs = [touch('only', NEW)];
+    await InteractionsSDK.remove('only');
+    expect(ids()).toEqual([]);
+    expect(contactDate).toBeNull();
+  });
+
+  it.each(['old', 'new'])('keeps a date set by hand later than every log (deleting %s)', async id => {
+    contactDate = BY_HAND;
+    const result = await InteractionsSDK.remove(id);
+    expect(result.success).toBe(true);
+    expect(contactDate).toBe(BY_HAND);
+  });
+
+  it('keeps an older date that did not come from the deleted log', async () => {
+    // The log was saved but the contact was never moved on to it.
+    logs = [touch('unsynced', NEW)];
+    contactDate = OLD;
+    const result = await InteractionsSDK.remove('unsynced');
+    expect(result.success).toBe(true);
+    expect(contactDate).toBe(OLD);
+  });
+
+  it('leaves the contact alone when a NOTE is deleted, even one with the same date', async () => {
+    logs = [touch('memo', NEW, 'NOTE')];
+    const result = await InteractionsSDK.remove('memo');
+    expect(result.success).toBe(true);
+    expect(ids()).toEqual([]);
+    expect(contactDate).toBe(NEW);
+    expect(queries.some(q => q.table === 'contacts')).toBe(false);
+  });
+
+  it.each([
+    ['the contact cannot be read', isContactRead],
+    ['the newest-touchpoint lookup fails', isNewestLookup],
+    ['the contact cannot be updated', (q: Query) => q.table === 'contacts' && has(q, 'update')],
+    ['the delete fails', isDelete],
+  ])('changes nothing when %s, and a retry works', async (_label, matches) => {
+    failOn = q => (matches(q) ? new Error('offline') : undefined);
+    const failed = await InteractionsSDK.remove('new');
+    expect(failed.success).toBe(false);
+    expect(ids()).toEqual(['old', 'new']);
+    expect(contactDate).toBe(NEW);
+
+    failOn = () => undefined;
+    const retried = await InteractionsSDK.remove('new');
+    expect(retried.success).toBe(true);
+    expect(ids()).toEqual(['old']);
+    expect(contactDate).toBe(OLD);
+  });
+
+  it('fails and puts the date back when the delete removes no row but the log is still there', async () => {
+    const base = respond;
+    respond = q => (isDelete(q) ? { data: [], error: null } : base(q));
+    const result = await InteractionsSDK.remove('new');
     expect(result.success).toBe(false);
-    expect(result.error?.message).toBe('rls');
-    expect(queries.some(isNewestLookup)).toBe(false);
-    expect(contactUpdates()).toHaveLength(0);
+    expect(contactDate).toBe(NEW);
   });
 
-  it('fails when the newest-touchpoint lookup fails', async () => {
-    respond = q => {
-      if (isDelete(q)) return { data: [{ contact_id: 'c1', interaction_type: 'CALL' }], error: null };
-      if (isNewestLookup(q)) return { data: null, error: new Error('lookup failed') };
-      return { data: null, error: null };
+  it('can still be finished by a retry when the date could not be put back either', async () => {
+    let updates = 0;
+    failOn = q => {
+      if (isDelete(q)) return new Error('offline');
+      return q.table === 'contacts' && has(q, 'update') && ++updates === 2 ? new Error('offline') : undefined;
     };
-    const result = await InteractionsSDK.remove('log-1');
-    expect(result.success).toBe(false);
-    expect(result.error?.message).toBe('lookup failed');
-    expect(contactUpdates()).toHaveLength(0);
+    expect((await InteractionsSDK.remove('new', { restoreTo: BY_HAND })).success).toBe(false);
+    failOn = () => undefined;
+    expect((await InteractionsSDK.remove('new', { restoreTo: BY_HAND })).success).toBe(true);
+    expect(ids()).toEqual(['old']);
+    expect(contactDate).toBe(BY_HAND);
   });
 
-  it('fails when the contact cannot be updated', async () => {
-    respond = q => {
-      if (isDelete(q)) return { data: [{ contact_id: 'c1', interaction_type: 'CALL' }], error: null };
-      if (isNewestLookup(q)) return { data: [{ interaction_date: '2026-06-01T09:00:00.000Z' }], error: null };
-      if (q.table === 'contacts') return { data: null, error: new Error('update failed') };
-      return { data: null, error: null };
+  it('does not put the date back over a newer one saved meanwhile', async () => {
+    failOn = q => {
+      if (!isDelete(q)) return undefined;
+      contactDate = BY_HAND;
+      return new Error('offline');
     };
-    const result = await InteractionsSDK.remove('log-1');
+    const result = await InteractionsSDK.remove('new');
     expect(result.success).toBe(false);
-    expect(result.error?.message).toBe('update failed');
-    expect(contactUpdates()).toHaveLength(1);
+    expect(contactDate).toBe(BY_HAND);
   });
 
-  it('fails when no row was deleted', async () => {
-    respond = () => ({ data: [], error: null });
+  it('succeeds when the delete worked but its response was lost', async () => {
+    failOn = q => {
+      if (!isDelete(q)) return undefined;
+      logs = logs.filter(l => l.id !== 'new');
+      return new Error('connection reset');
+    };
+    const result = await InteractionsSDK.remove('new');
+    expect(result.success).toBe(true);
+    expect(contactDate).toBe(OLD);
+  });
+
+  describe('with logs made by "Mark as sent", which save the date they replaced', () => {
+    const PRIOR = '2026-05-01T00:00:00+00:00'; // no log behind it
+    const mark = (id: string, date: string, previous: string | null): LogRow =>
+      ({ ...touch(id, date, 'MESSAGE_SENT'), previous_last_interaction_date: previous });
+
+    it('restores the saved date when the log is deleted', async () => {
+      logs = [mark('m1', NEW, PRIOR)];
+      expect((await InteractionsSDK.remove('m1')).success).toBe(true);
+      expect(contactDate).toBe(PRIOR);
+    });
+
+    it.each([[['m1', 'm2']], [['m2', 'm1']]])('ends at the same date when two are deleted in the order %s', async order => {
+      logs = [mark('m1', OLD, PRIOR), mark('m2', NEW, OLD)];
+      for (const id of order) expect((await InteractionsSDK.remove(id)).success).toBe(true);
+      expect(contactDate).toBe(PRIOR);
+    });
+
+    it('does not bring back the date of a quick log that was undone before the mark was deleted', async () => {
+      logs = [{ ...touch('quick', OLD), previous_last_interaction_date: null }, mark('m2', NEW, OLD)];
+      await InteractionsSDK.remove('quick', { restoreTo: PRIOR });
+      expect(contactDate).toBe(NEW);
+      await InteractionsSDK.remove('m2');
+      expect(contactDate).toBe(PRIOR);
+    });
+
+    it('changes nothing when the saved date cannot be handed on, and a retry works', async () => {
+      logs = [mark('m1', OLD, PRIOR), mark('m2', NEW, OLD)];
+      failOn = q => (isLogUpdate(q) ? new Error('offline') : undefined);
+      expect((await InteractionsSDK.remove('m1')).success).toBe(false);
+      expect(ids()).toEqual(['m1', 'm2']);
+      failOn = () => undefined;
+      expect((await InteractionsSDK.remove('m1')).success).toBe(true);
+      expect(logs).toEqual([mark('m2', NEW, PRIOR)]);
+    });
+  });
+
+  it('fails when the log does not exist, without touching the contact', async () => {
     const result = await InteractionsSDK.remove('missing');
     expect(result.success).toBe(false);
     expect(result.error?.message).toMatch(/not found/i);
@@ -316,58 +486,13 @@ describe('InteractionsSDK.remove', () => {
   });
 });
 
-// -----------------------------------------------------------------------------
 // Undo restores what the contact had before the log, even with no log behind it.
-// A small stateful fake: one contact row plus its interaction_logs.
-// -----------------------------------------------------------------------------
-
 describe('InteractionsSDK log then undo', () => {
   const PRIOR = '2026-11-01T00:00:00+00:00';
-  let contactDate: string | null;
-  let logs: { id: string; contact_id: string; interaction_type: string; interaction_date: string }[];
-
-  const passesGuard = (orFilter: unknown): boolean => {
-    if (orFilter === undefined) return true;
-    return String(orFilter).split(',').some(part => {
-      if (part === 'last_interaction_date.is.null') return contactDate === null;
-      const m = /^last_interaction_date\.(lt|lte)\."(.+)"$/.exec(part);
-      if (!m || contactDate === null) return false;
-      const [current, bound] = [Date.parse(contactDate), Date.parse(m[2])];
-      return m[1] === 'lt' ? current < bound : current <= bound;
-    });
-  };
 
   beforeEach(() => {
+    resetWorld();
     contactDate = PRIOR;
-    logs = [];
-    respond = q => {
-      if (isInsert(q)) {
-        const input = argOf(q, 'insert') as { interaction_type: string; interaction_date: string };
-        const inserted = { id: `log-${logs.length + 1}`, contact_id: 'c1', ...input };
-        logs.push(inserted);
-        return { data: row(inserted), error: null };
-      }
-      if (isNewestLookup(q)) {
-        const newest = logs
-          .filter(l => l.interaction_type !== 'NOTE')
-          .sort((a, b) => Date.parse(b.interaction_date) - Date.parse(a.interaction_date))[0];
-        return { data: newest ? [{ interaction_date: newest.interaction_date }] : [], error: null };
-      }
-      if (isDelete(q)) {
-        const id = q.calls.find(c => c.method === 'eq' && c.args[0] === 'id')?.args[1];
-        const gone = logs.filter(l => l.id === id);
-        logs = logs.filter(l => l.id !== id);
-        return { data: gone, error: null };
-      }
-      if (q.table === 'contacts' && has(q, 'update')) {
-        if (passesGuard(argOf(q, 'or'))) {
-          contactDate = (argOf(q, 'update') as { last_interaction_date: string | null }).last_interaction_date;
-        }
-        return { data: null, error: null };
-      }
-      if (q.table === 'contacts') return { data: { last_interaction_date: contactDate }, error: null };
-      return { data: null, error: null };
-    };
   });
 
   it('reports the last-contact date from before the log', async () => {
@@ -405,6 +530,19 @@ describe('InteractionsSDK log then undo', () => {
     const logged = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
     await InteractionsSDK.remove(logged.data!.id);
     expect(contactDate).toBeNull();
+  });
+
+  it('puts the date back when the update went through but its answer was lost', async () => {
+    const base = respond;
+    let updates = 0;
+    respond = q => {
+      const result = base(q);
+      return q.table === 'contacts' && has(q, 'update') && ++updates === 1 ? { data: null, error: new Error('connection reset') } : result;
+    };
+    const result = await InteractionsSDK.log({ contactId: 'c1', interactionType: 'CALL', interactionDate: '2026-12-20T10:00:00.000Z' });
+    expect(result.success).toBe(false);
+    expect(logs).toEqual([]);
+    expect(contactDate).toBe(PRIOR);
   });
 
   it('does not read the contact for a NOTE', async () => {
