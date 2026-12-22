@@ -12,24 +12,35 @@ vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 const draft: DraftWithContext = {
   id: 'draft-1', contactId: 'contact-1', contactName: 'Alex', healthScore: 80,
   generatedContent: 'Original', editedContent: 'First edit', userEdited: true,
-  status: 'APPROVED_WAITING', createdAt: '', updatedAt: '',
+  status: 'APPROVED_WAITING', createdAt: '', updatedAt: '2026-12-01T09:30:00.123456+00:00',
 };
 
 beforeEach(() => vi.resetAllMocks());
 
 it('updates the displayed edited text and returns an approved draft to review', async () => {
   vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValue({ success: true, data: [draft], error: null });
-  vi.mocked(MessagesSDK.updateDraft).mockResolvedValue({ success: true, data: undefined, error: null });
+  const updatedAt = '2026-12-01T09:31:00.654321+00:00';
+  vi.mocked(MessagesSDK.updateDraft).mockResolvedValue({ success: true, data: { updatedAt }, error: null });
+  vi.mocked(MessagesSDK.approveDraft).mockResolvedValue({ success: true, data: undefined, error: null });
   const { result } = renderHook(() => useMessages());
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   await act(async () => { await result.current.updateDraft(draft.id, ' Second edit '); });
   expect(result.current.drafts[0]).toMatchObject({
     generatedContent: 'Second edit', editedContent: 'Second edit', status: 'WAITING_FOR_REVIEW',
   });
+  // The edited draft can be approved: the bloc holds the version its own edit made.
+  await act(async () => { await result.current.approveDraft(result.current.drafts[0]); });
+  expect(MessagesSDK.approveDraft).toHaveBeenCalledWith(draft.id, updatedAt);
+  expect(result.current.drafts[0].status).toBe('APPROVED_WAITING');
 });
 
-it.each(['approveDraft', 'updateDraft', 'rejectDraft'] as const)(
-  'reloads the queue when %s fails, so it shows the real state', async action => {
+type Bloc = ReturnType<typeof useMessages>;
+it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>]>([
+  ['approveDraft', bloc => bloc.approveDraft(draft)],
+  ['updateDraft', bloc => bloc.updateDraft(draft.id, 'New text')],
+  ['rejectDraft', bloc => bloc.rejectDraft(draft.id)],
+])(
+  'reloads the queue when %s fails, so it shows the real state', async (action, run) => {
     // The first load shows the draft; by the time the action runs it is gone.
     vi.mocked(MessagesSDK.getPendingDrafts)
       .mockResolvedValueOnce({ success: true, data: [draft], error: null })
@@ -38,7 +49,7 @@ it.each(['approveDraft', 'updateDraft', 'rejectDraft'] as const)(
     const { result } = renderHook(() => useMessages());
     await waitFor(() => expect(result.current.drafts).toHaveLength(1));
     await act(async () => {
-      await expect(result.current[action](draft.id, 'New text')).rejects.toThrow('No longer available');
+      await expect(run(result.current)).rejects.toThrow('No longer available');
     });
     await waitFor(() => expect(result.current.drafts).toHaveLength(0));
   });

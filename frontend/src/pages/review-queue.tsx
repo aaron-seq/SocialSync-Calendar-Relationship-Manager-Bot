@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useDrafts, filterByStatus, countByStatus } from '@/bloc/messages/messages.bloc';
+import type { DraftWithContext } from '@/types';
 import { 
   MessageSquare, 
   Clock, 
@@ -79,8 +80,8 @@ export function ReviewQueue() {
   const pendingCount = statusCounts['WAITING_FOR_REVIEW'] || 0;
   const approvedCount = statusCounts['APPROVED_WAITING'] || 0;
   
-  const handleApprove = async (id: string) => {
-    await runAction(() => approveDraft(id), 'Draft approved');
+  const handleApprove = async (draft: DraftWithContext) => {
+    await runAction(() => approveDraft(draft), 'Draft approved');
   };
   
   const handleEdit = (id: string) => {
@@ -270,7 +271,7 @@ export function ReviewQueue() {
                 isSelected={selectedDraft === draft.id}
                 isBusy={isUpdating}
                 onClick={() => setSelectedDraft(draft.id)}
-                onApprove={() => handleApprove(draft.id)}
+                onApprove={() => handleApprove(draft)}
                 onEdit={() => handleEdit(draft.id)}
                 onReject={() => handleReject(draft.id)}
               />

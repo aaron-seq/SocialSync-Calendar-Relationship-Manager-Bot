@@ -150,9 +150,11 @@ export class MessagesSDK {
   }
 
   /**
-   * Approve a draft for sending.
+   * Approve a draft for sending. `updatedAt` is the version the user was
+   * shown, passed back exactly as loaded: if the draft changed since then (an
+   * edit in another tab), nothing is approved.
    */
-  static async approveDraft(draftId: string): Promise<SDKResponse<void>> {
+  static async approveDraft(draftId: string, updatedAt: string): Promise<SDKResponse<void>> {
     return telemetry.measure('MessagesSDK.approveDraft', async () => {
       try {
         const { data, error } = await this.client
@@ -160,6 +162,7 @@ export class MessagesSDK {
           .update({ status: 'APPROVED_WAITING' })
           .eq('id', draftId)
           .eq('status', 'WAITING_FOR_REVIEW')
+          .eq('updated_at', updatedAt)
           .select('id');
 
         if (error) throw error;
@@ -174,9 +177,9 @@ export class MessagesSDK {
   }
 
   /**
-   * Update draft content (user edit).
+   * Update draft content (user edit). Returns the new version for approveDraft.
    */
-  static async updateDraft(draftId: string, content: string): Promise<SDKResponse<void>> {
+  static async updateDraft(draftId: string, content: string): Promise<SDKResponse<{ updatedAt: string }>> {
     return telemetry.measure('MessagesSDK.updateDraft', async () => {
       try {
         const trimmedContent = content.trim();
@@ -191,11 +194,11 @@ export class MessagesSDK {
           })
           .eq('id', draftId)
           .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
-          .select('id');
+          .select('id, updated_at');
 
         if (error) throw error;
         if (data?.length !== 1) throw new Error('Draft is unavailable or no longer editable. Refresh the queue.');
-        return { success: true, data: undefined, error: null };
+        return { success: true, data: { updatedAt: data[0].updated_at }, error: null };
       } catch (err) {
         return { success: false, data: null, error: err as Error };
       }

@@ -20,19 +20,21 @@ it('reviews, edits twice, reapproves, and cancels through /review and the real B
   const row = {
     id: 'draft-1', contact_id: 'contact-1', status: 'WAITING_FOR_REVIEW',
     generated_content: 'Original message', edited_content: '', user_edited: false,
+    updated_at: '2026-12-01T09:30:00.000001+00:00',
     contacts: { full_name: 'Alex', health_score: 80 }, events: null,
   };
   const patches: unknown[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (init?.method === 'PATCH') {
-      if (!url.searchParams.get('status')?.includes(row.status)) {
+      const version = url.searchParams.get('updated_at');
+      if (!url.searchParams.get('status')?.includes(row.status) || (version && version !== `eq.${row.updated_at}`)) {
         return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
       }
       const change = JSON.parse(String(init.body));
       patches.push(change);
-      Object.assign(row, change);
-      return new Response(JSON.stringify([{ id: row.id }]), { headers: { 'Content-Type': 'application/json' } });
+      Object.assign(row, change, { updated_at: `2026-12-01T09:30:00.00000${patches.length + 1}+00:00` });
+      return new Response(JSON.stringify([{ id: row.id, updated_at: row.updated_at }]), { headers: { 'Content-Type': 'application/json' } });
     }
     return new Response(JSON.stringify(row.status === 'CANCELLED' ? [] : [row]), {
       headers: { 'Content-Type': 'application/json' },

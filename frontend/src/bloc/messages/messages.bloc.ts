@@ -82,8 +82,9 @@ export function useMessages() {
     fetchDrafts();
   }, [fetchDrafts]);
 
-  const approveDraft = useCallback(async (id: string) => {
-    const result = await MessagesSDK.approveDraft(id);
+  /** Takes the draft as shown, so text changed elsewhere since is not approved. */
+  const approveDraft = useCallback(async ({ id, updatedAt }: Pick<DraftWithContext, 'id' | 'updatedAt'>) => {
+    const result = await MessagesSDK.approveDraft(id, updatedAt);
     if (result.success) {
       // Optimistic update
       setState(prev => ({
@@ -109,7 +110,7 @@ export function useMessages() {
         drafts: prev.drafts.map(d => 
           d.id === id ? {
             ...d, generatedContent: trimmedContent, editedContent: trimmedContent,
-            userEdited: true, status: 'WAITING_FOR_REVIEW',
+            userEdited: true, status: 'WAITING_FOR_REVIEW', updatedAt: result.data.updatedAt,
           } : d
         )
       }));

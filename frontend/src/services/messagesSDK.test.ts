@@ -166,29 +166,47 @@ describe('MessagesSDK.getPendingDrafts', () => {
 });
 
 describe('MessagesSDK queue transitions', () => {
-  let row: { id: string; status: MessageStatus; generated_content: string; edited_content?: string };
+  // Microseconds, as Postgres returns them: a Date round trip would lose them.
+  const loadedAt = '2026-12-01T09:30:00.123456+00:00';
+  const editedAt = '2026-12-01T09:31:00.654321+00:00';
+  let row: { id: string; status: MessageStatus; generated_content: string; edited_content?: string; updated_at: string };
   beforeEach(() => {
-    row = { id: 'draft-1', status: 'WAITING_FOR_REVIEW', generated_content: 'Original' };
+    row = { id: 'draft-1', status: 'WAITING_FOR_REVIEW', generated_content: 'Original', updated_at: loadedAt };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       const matchesStatus = !url.searchParams.has('status') ||
         url.searchParams.get('status')!.includes(row.status);
-      if (url.searchParams.get('id') !== `eq.${row.id}` || !matchesStatus) return json([]);
-      Object.assign(row, JSON.parse(String(init?.body)));
-      return json([{ id: row.id }]);
+      const matchesVersion = !url.searchParams.has('updated_at') ||
+        url.searchParams.get('updated_at') === `eq.${row.updated_at}`;
+      if (url.searchParams.get('id') !== `eq.${row.id}` || !matchesStatus || !matchesVersion) return json([]);
+      Object.assign(row, JSON.parse(String(init?.body)), { updated_at: editedAt });
+      return json([{ id: row.id, updated_at: row.updated_at }]);
     }));
   });
 
   it('approves a draft awaiting review', async () => {
-    expect((await MessagesSDK.approveDraft(row.id)).success).toBe(true);
+    expect((await MessagesSDK.approveDraft(row.id, loadedAt)).success).toBe(true);
     expect(row.status).toBe('APPROVED_WAITING');
+  });
+
+  it('refuses to approve text that changed after the draft was loaded', async () => {
+    Object.assign(row, { generated_content: 'Edited in another tab', updated_at: editedAt });
+    const result = await MessagesSDK.approveDraft(row.id, loadedAt);
+    expect(result.error?.message).toMatch(/Refresh the queue/);
+    expect(row.status).toBe('WAITING_FOR_REVIEW');
+  });
+
+  it('returns the new version after an edit, so the edited draft can be approved', async () => {
+    const edit = await MessagesSDK.updateDraft(row.id, 'Changed');
+    expect(edit.data).toEqual({ updatedAt: editedAt });
+    expect((await MessagesSDK.approveDraft(row.id, edit.data!.updatedAt)).success).toBe(true);
   });
 
   for (const status of ['SENT', 'CANCELLED', 'FAILED', 'PENDING_GENERATION'] as const) {
     it(`does not approve, edit, or cancel a ${status} draft`, async () => {
       row.status = status;
       const before = { ...row };
-      expect((await MessagesSDK.approveDraft(row.id)).success).toBe(false);
+      expect((await MessagesSDK.approveDraft(row.id, loadedAt)).success).toBe(false);
       expect((await MessagesSDK.updateDraft(row.id, 'Changed')).success).toBe(false);
       expect((await MessagesSDK.rejectDraft(row.id)).success).toBe(false);
       expect(row).toEqual(before);
@@ -196,7 +214,7 @@ describe('MessagesSDK queue transitions', () => {
   }
 
   it('detects a missing or RLS-hidden draft for every action', async () => {
-    expect((await MessagesSDK.approveDraft('missing')).success).toBe(false);
+    expect((await MessagesSDK.approveDraft('missing', loadedAt)).success).toBe(false);
     expect((await MessagesSDK.updateDraft('missing', 'Changed')).success).toBe(false);
     expect((await MessagesSDK.rejectDraft('missing')).success).toBe(false);
   });
