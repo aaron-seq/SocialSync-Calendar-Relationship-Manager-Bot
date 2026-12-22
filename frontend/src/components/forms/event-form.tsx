@@ -30,8 +30,11 @@ interface EventFormProps {
   /** Callback to close the modal */
   onClose: () => void;
   
-  /** Callback when form is submitted successfully */
-  onSubmit: (event: Omit<Event, 'id' | 'createdAt' | 'updatedAt'>) => void;
+  /**
+   * Saves the form data. The form waits for it, closes when it resolves, and
+   * stays open with the input intact when it rejects.
+   */
+  onSubmit: (event: Omit<Event, 'id' | 'createdAt' | 'updatedAt'>) => void | Promise<void>;
   
   /** Available contacts for selection */
   contacts: Contact[];
@@ -98,10 +101,12 @@ export function EventForm({
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<{ contactId?: string; eventDate?: string }>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Reset form when modal opens/closes or editEvent changes
   useEffect(() => {
     if (isOpen) {
+      setIsSubmitting(false);
       if (editEvent) {
         setContactId(editEvent.contactId);
         setEventType(editEvent.eventType);
@@ -126,6 +131,7 @@ export function EventForm({
         setNotes('');
       }
       setErrors({});
+      setSubmitError(null);
     }
   }, [isOpen, editEvent, defaultContactId]);
 
@@ -161,6 +167,7 @@ export function EventForm({
     }
     
     setIsSubmitting(true);
+    setSubmitError(null);
     
     try {
       const eventData: Omit<Event, 'id' | 'createdAt' | 'updatedAt'> = {
@@ -177,10 +184,11 @@ export function EventForm({
       };
       
       logger.info(isEditing ? 'Updating event' : 'Creating event', { eventType, contactId });
-      onSubmit(eventData);
+      await onSubmit(eventData);
       onClose();
     } catch (error) {
       logger.error('Failed to submit event form', { error });
+      setSubmitError('Not saved. Your input is still here, so you can try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -189,7 +197,8 @@ export function EventForm({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      // Closing mid-save would let a late result close or mislabel a reopened form.
+      onClose={isSubmitting ? () => {} : onClose}
       title={isEditing ? 'Edit Event' : 'Add New Event'}
       maxWidth="max-w-xl"
     >
@@ -421,6 +430,12 @@ export function EventForm({
             className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors resize-none"
           />
         </div>
+        
+        {submitError && (
+          <p role="alert" className="text-sm text-toxic-rose">
+            {submitError}
+          </p>
+        )}
         
         {/* Actions */}
         <div className="flex gap-3 pt-4">

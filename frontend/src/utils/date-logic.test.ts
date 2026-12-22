@@ -1,9 +1,9 @@
 import { format, parseISO } from 'date-fns';
 import { describe, it, expect } from 'vitest';
 import { expandRecurringEvents, formatEventDate } from './date-logic';
-import type { EventWithContact } from '@/types';
+import type { EventWithContact, EventWithContactRow } from '@/types';
 
-const mockEvent: EventWithContact = {
+const mockEvent: EventWithContactRow = {
   id: '1',
   contactId: 'c1',
   contactName: 'Alice',
@@ -54,7 +54,7 @@ describe('expandRecurringEvents', () => {
       const instances = expandRecurringEvents([event], new Date(2026, 4, 15, 14), new Date(2026, 4, 15, 15));
 
       expect(localDates(instances)).toEqual(['2026-05-15']);
-      if (recurrenceRule === 'ONCE') expect(instances[0]).toBe(event);
+      if (recurrenceRule === 'ONCE') expect(instances[0]).toEqual({ ...event, seriesId: event.id });
     },
   );
 
@@ -107,7 +107,7 @@ describe('expandRecurringEvents', () => {
   );
 
   it('returns mixed events in local chronological order and skips invalid dates', () => {
-    const events: EventWithContact[] = [
+    const events: EventWithContactRow[] = [
       { ...mockEvent, eventDate: '2026-03-03', recurrenceRule: 'ONCE' },
       { ...mockEvent, id: '2', eventDate: 'invalid', recurrenceRule: 'YEARLY' },
       { ...mockEvent, id: '3', eventDate: '2026-02-30', recurrenceRule: 'ONCE' },
@@ -118,6 +118,23 @@ describe('expandRecurringEvents', () => {
       events, new Date(2026, 2, 1), new Date(2026, 2, 3, 12),
     ))).toEqual(['2026-03-01', '2026-03-03']);
   });
+
+  it.each(['ONCE', 'YEARLY', 'MONTHLY', 'WEEKLY'] as const)(
+    'gives every %s occurrence the base row id as seriesId and keeps per-occurrence ids',
+    recurrenceRule => {
+      const event = { ...mockEvent, id: 'base-uuid', eventDate: '2026-01-05', recurrenceRule };
+      const instances = expandRecurringEvents([event], new Date(2026, 0, 1), new Date(2027, 11, 31));
+
+      expect(instances.length).toBeGreaterThan(0);
+      expect(instances.every(instance => instance.seriesId === 'base-uuid')).toBe(true);
+      if (recurrenceRule === 'ONCE') {
+        expect(instances.map(instance => instance.id)).toEqual(['base-uuid']);
+      } else {
+        expect(instances.every(instance => instance.id.startsWith('base-uuid_'))).toBe(true);
+        expect(new Set(instances.map(instance => instance.id)).size).toBe(instances.length);
+      }
+    },
+  );
 
   it.each([
     [new Date(NaN), new Date(2026, 11, 31)],

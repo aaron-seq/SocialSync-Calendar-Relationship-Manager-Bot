@@ -30,9 +30,19 @@ export function Calendar() {
   
   const [selectedEvent, setSelectedEvent] = useState<EventWithContact | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  // Occurrence id whose delete is awaiting confirmation; resets when another event is picked.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   
   const isLoading = eventsLoading || contactsLoading;
-  
+
+  // A refetch can drop the selected event (deleted elsewhere, or a delete that
+  // found no row). Close its details and any pending delete confirmation.
+  if (selectedEvent && !eventsLoading && !events.some(e => e.id === selectedEvent.id)) {
+    setSelectedEvent(null);
+    setConfirmDeleteId(null);
+  }
+
   // Calculate stats
   const upcomingEvents = events.filter(e => calculateDaysUntil(e.eventDate) >= 0);
   const eventTypeCounts = countByEventType(upcomingEvents);
@@ -43,16 +53,29 @@ export function Calendar() {
     setIsFormOpen(true);
   };
   
-  const handleFormSubmit = (eventData: Omit<Event, 'id' | 'createdAt' | 'updatedAt'>) => {
-    addEvent(eventData);
+  // Rejects on failure so the form stays open with the user's input.
+  const handleFormSubmit = async (eventData: Omit<Event, 'id' | 'createdAt' | 'updatedAt'>) => {
+    try {
+      await addEvent(eventData);
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not save event' });
+      throw err;
+    }
     addToast({ type: 'success', message: 'Event added successfully' });
   };
   
-  const handleDeleteEvent = (id: string) => {
-    deleteEvent(id);
-    addToast({ type: 'success', message: 'Event deleted' });
-    if (selectedEvent?.id === id) {
-      setSelectedEvent(null);
+  // Deletes the whole series: the base row behind this occurrence.
+  const handleDeleteEvent = async (event: EventWithContact) => {
+    setIsDeleting(true);
+    try {
+      await deleteEvent(event.seriesId);
+      addToast({ type: 'success', message: 'Event deleted' });
+      setConfirmDeleteId(null);
+      setSelectedEvent(current => (current?.seriesId === event.seriesId ? null : current));
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not delete event' });
+    } finally {
+      setIsDeleting(false);
     }
   };
   
@@ -204,12 +227,43 @@ export function Calendar() {
                   >
                     Generate Draft
                   </button>
-                  <button 
-                    className="w-full btn-neon text-toxic-rose border-toxic-rose/30 hover:bg-toxic-rose/10"
-                    onClick={() => handleDeleteEvent(selectedEvent.id)}
-                  >
-                    Delete Event
-                  </button>
+                  {confirmDeleteId === selectedEvent.id ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-toxic-rose">
+                        {selectedEvent.recurrenceRule && selectedEvent.recurrenceRule !== 'ONCE'
+                          ? 'Deletes every occurrence of this recurring event. This cannot be undone.'
+                          : 'Deletes this event. This cannot be undone.'}
+                        {' Drafts already written for it stay in the War Room.'}
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          className="flex-1 btn-neon"
+                          onClick={() => setConfirmDeleteId(null)}
+                          disabled={isDeleting}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="flex-1 btn-neon text-toxic-rose border-toxic-rose/30 hover:bg-toxic-rose/10"
+                          onClick={() => handleDeleteEvent(selectedEvent)}
+                          disabled={isDeleting}
+                        >
+                          {isDeleting
+                            ? 'Deleting...'
+                            : selectedEvent.recurrenceRule && selectedEvent.recurrenceRule !== 'ONCE'
+                              ? 'Delete all occurrences'
+                              : 'Delete event'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button 
+                      className="w-full btn-neon text-toxic-rose border-toxic-rose/30 hover:bg-toxic-rose/10"
+                      onClick={() => setConfirmDeleteId(selectedEvent.id)}
+                    >
+                      Delete Event
+                    </button>
+                  )}
                 </div>
               </GlassCard>
             </motion.div>

@@ -1,4 +1,4 @@
-import type { EventWithContact } from '@/types';
+import type { EventWithContact, EventWithContactRow } from '@/types';
 import {
   addMonths,
   addWeeks,
@@ -15,9 +15,10 @@ import {
 /**
  * Expands events over both local calendar days at the ends of the range.
  * SQL date-only values are local dates. ISO timestamps retain their instant.
+ * Every occurrence carries `seriesId`, the base row id, for database actions.
  */
 export function expandRecurringEvents(
-  events: EventWithContact[],
+  events: EventWithContactRow[],
   start: Date,
   end: Date,
 ): EventWithContact[] {
@@ -33,7 +34,7 @@ export function expandRecurringEvents(
 
     const { recurrenceRule } = event;
     if (!recurrenceRule || recurrenceRule === 'ONCE') {
-      if (anchor >= firstDay && anchor <= lastDay) instances.push(event);
+      if (anchor >= firstDay && anchor <= lastDay) instances.push({ ...event, seriesId: event.id });
       continue;
     }
 
@@ -42,7 +43,9 @@ export function expandRecurringEvents(
       for (let year = firstDay.getFullYear(); year <= lastDay.getFullYear(); year++) {
         const date = setYear(anchor, year);
         if (date >= firstDay && date <= lastDay) {
-          instances.push({ ...event, id: event.id + '_' + year, eventDate: date.toISOString() });
+          instances.push({
+            ...event, id: event.id + '_' + year, seriesId: event.id, eventDate: date.toISOString(),
+          });
         }
       }
       continue;
@@ -59,7 +62,7 @@ export function expandRecurringEvents(
     while (date <= lastDay) {
       if (date >= firstDay) {
         const eventDate = date.toISOString();
-        instances.push({ ...event, id: event.id + '_' + eventDate, eventDate });
+        instances.push({ ...event, id: event.id + '_' + eventDate, seriesId: event.id, eventDate });
       }
       offset += 1;
       date = addInterval(anchor, offset);

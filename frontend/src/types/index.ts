@@ -208,14 +208,25 @@ export interface InteractionLog {
 // =============================================================================
 
 /**
- * Event with contact information for calendar views.
+ * An `events` row joined with its contact, before recurrence expansion.
  */
-export interface EventWithContact extends Event {
+export interface EventWithContactRow extends Event {
   contactName: string;
   contactNickname?: string;
   contactAvatar?: string;
   contactHealthScore: number;
   contactAutoPolicy: AutoPolicy;
+}
+
+/**
+ * One calendar occurrence of an event, for calendar views.
+ *
+ * `id` is unique per occurrence (e.g. `<uuid>_2026` for a yearly event) and is
+ * only for React keys. Use `seriesId`, the base `events` row id, for any
+ * database action.
+ */
+export interface EventWithContact extends EventWithContactRow {
+  seriesId: string;
 }
 
 /**

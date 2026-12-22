@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { differenceInCalendarDays, parseISO } from 'date-fns';
 import { EventsSDK } from '@/services/eventsSDK';
 import { logger } from '@/lib/logger';
@@ -48,6 +48,10 @@ export function useEvents() {
     error: null,
   });
 
+  // Only the first load shows the loading state. Later refetches (after a
+  // write or a realtime event) keep the current list, and any open form, on screen.
+  const hasLoadedRef = useRef(false);
+
   const fetchEvents = useCallback(async () => {
     // Nothing to fetch without a database. Avoids a throw-and-log storm on
     // first paint when the app is unconfigured.
@@ -56,10 +60,11 @@ export function useEvents() {
       return;
     }
 
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current, error: null }));
 
     // SDK handles mapping and error normalization
     const result = await EventsSDK.getEvents();
+    hasLoadedRef.current = true;
 
     if (result.success) {
       setState({
@@ -100,15 +105,20 @@ export function useEvents() {
     }
   }, [fetchEvents]);
 
-  const updateEvent = useCallback(async (_id: string, _updates: Partial<Event>) => {
-    // TODO: Implement in SDK
-    fetchEvents();
-    return null;
-  }, [fetchEvents]);
+  // No SDK support or caller yet. Fail loudly rather than report a save that never happened.
+  const updateEvent = useCallback(async (_id: string, _updates: Partial<Event>): Promise<never> => {
+    throw new Error('Editing events is not supported yet');
+  }, []);
 
-  const deleteEvent = useCallback(async (_id: string) => {
-    // TODO: Implement in SDK
+  /**
+   * Deletes the event row and with it every occurrence of a recurring event.
+   * Pass the base row id (`seriesId`). Resolves `true` on success; rejects with
+   * the SDK error otherwise. Refetches either way so the list matches the database.
+   */
+  const deleteEvent = useCallback(async (seriesId: string) => {
+    const result = await EventsSDK.deleteEvent(seriesId);
     fetchEvents();
+    if (!result.success) throw result.error;
     return true;
   }, [fetchEvents]);
 

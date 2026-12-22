@@ -4,6 +4,7 @@ import { calculateDaysUntil, getEventsInRange } from './events.bloc';
 
 const event: EventWithContact = {
   id: 'one-time',
+  seriesId: 'one-time',
   contactId: 'c1',
   contactName: 'Alice',
   eventType: 'CUSTOM',
