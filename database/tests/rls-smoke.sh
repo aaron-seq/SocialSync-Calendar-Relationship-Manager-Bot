@@ -32,3 +32,4 @@ for migration in "$db_dir"/migrations/*.sql; do
 done
 run -f "$here/catalog-checks.sql"
 run -f "$here/rls-smoke.sql"
+run -f "$here/delete-my-data.sql"
