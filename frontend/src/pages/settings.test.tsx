@@ -68,6 +68,40 @@ describe('Settings', () => {
     expect(screen.getByText('llama-3.3-70b-versatile')).toBeInTheDocument();
   });
 
+  it('shows that loading failed instead of zeros, and retries', () => {
+    const refetchContacts = vi.fn();
+    const refetchDrafts = vi.fn();
+    vi.mocked(useContacts).mockReturnValue({
+      contacts: [], isLoading: false, error: 'offline', refetch: refetchContacts,
+    } as unknown as ReturnType<typeof useContacts>);
+    vi.mocked(useMessages).mockReturnValue({
+      drafts: [], isLoading: false, error: 'offline', refetch: refetchDrafts,
+    } as unknown as ReturnType<typeof useMessages>);
+    render(<Settings />);
+
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+    expect(screen.getByText(/could not load your contacts and drafts/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^retry$/i }));
+    expect(refetchContacts).toHaveBeenCalledOnce();
+    expect(refetchDrafts).toHaveBeenCalledOnce();
+  });
+
+  it('still shows the numbers that did load', () => {
+    vi.mocked(useContacts).mockReturnValue({
+      contacts: [], isLoading: false, error: 'offline', refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useContacts>);
+    render(<Settings />);
+    expect(screen.getAllByText('0')).toHaveLength(1);
+    expect(screen.getByText(/could not load your contacts\./i)).toBeInTheDocument();
+  });
+
+  it('shows no zeros while the first load is running', () => {
+    vi.mocked(useContacts).mockReturnValue({ contacts: [], isLoading: true } as unknown as ReturnType<typeof useContacts>);
+    vi.mocked(useMessages).mockReturnValue({ drafts: [], isLoading: true } as unknown as ReturnType<typeof useMessages>);
+    render(<Settings />);
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
   it('does not import from services', () => {
     expect(settingsSource).not.toMatch(/from\s+['"][^'"]*services\//);
   });

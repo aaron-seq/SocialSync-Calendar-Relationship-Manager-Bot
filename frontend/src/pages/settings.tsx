@@ -28,13 +28,23 @@ function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: 
 }
 
 export function Settings() {
-  const { contacts } = useContacts();
-  const { drafts } = useMessages();
+  const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts();
+  const { drafts, isLoading: draftsLoading, error: draftsError, refetch: refetchDrafts } = useMessages();
   const { userId, llmConfigured: groqReady, isExporting, exportData } = useAccount();
   const { toasts, addToast, dismissToast } = useToasts();
   const [permission, setPermission] = useState(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
   );
+
+  // Never show a zero that only means "not loaded".
+  const contactValue = (value: string | number) => (contactsError ? '—' : contactsLoading ? '…' : value);
+  const draftCount = draftsError ? '—' : draftsLoading ? '…' : drafts.length;
+  const notLoaded = [contactsError && 'contacts', draftsError && 'drafts'].filter(Boolean).join(' and ');
+
+  const retryLoad = () => {
+    if (contactsError) refetchContacts();
+    if (draftsError) refetchDrafts();
+  };
 
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 
@@ -111,20 +121,28 @@ export function Settings() {
         </h2>
         <div className="grid grid-cols-3 gap-4">
           <div>
-            <p className="text-2xl font-display font-bold text-starlight">{contacts.length}</p>
+            <p className="text-2xl font-display font-bold text-starlight">{contactValue(contacts.length)}</p>
             <p className="text-xs text-moon-dust">Contacts</p>
           </div>
           <div>
-            <p className="text-2xl font-display font-bold text-starlight">{drafts.length}</p>
+            <p className="text-2xl font-display font-bold text-starlight">{draftCount}</p>
             <p className="text-xs text-moon-dust">Drafts</p>
           </div>
           <div>
             <p className="text-2xl font-display font-bold text-starlight">
-              {contacts.length > 0 ? `${calculateAverageHealth(contacts)}%` : '—'}
+              {contactValue(contacts.length > 0 ? `${calculateAverageHealth(contacts)}%` : '—')}
             </p>
             <p className="text-xs text-moon-dust">Avg health</p>
           </div>
         </div>
+        {notLoaded && (
+          <p role="alert" className="text-sm text-solar-amber mt-4">
+            Could not load your {notLoaded}.
+            <button type="button" onClick={retryLoad} className="ml-2 text-neon-violet hover:text-starlight transition-colors">
+              Retry
+            </button>
+          </p>
+        )}
       </GlassCard>
 
       <GlassCard className="p-5">
@@ -136,7 +154,7 @@ export function Settings() {
           shared across devices.
         </p>
         <p className="text-xs text-moon-dust/60 font-mono mt-2 break-all">
-          {userId === undefined ? 'Loading…' : userId ? `User ID: ${userId}` : 'Not signed in'}
+          {userId === undefined ? 'Loading…' : userId ? `User ID: ${userId}` : 'Could not read your user ID'}
         </p>
         <div className="mt-4 pt-4 border-t border-white/5">
           <button
