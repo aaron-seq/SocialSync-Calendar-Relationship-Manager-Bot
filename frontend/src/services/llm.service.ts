@@ -318,7 +318,6 @@ export async function generateDraftContent(
 
   logger.info('Generating draft content', {
     contactId: contact.id,
-    contactName: contact.fullName,
     eventType: event?.eventType,
     model: config.model,
   });

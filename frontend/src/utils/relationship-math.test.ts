@@ -61,3 +61,10 @@ describe('calculateGhostingRisk (pinned)', () => {
     expect(actual).toEqual(risk);
   });
 });
+
+it('raises the ghosting risk of close contacts (intimacy above 7) once health drops below 40', () => {
+  // Health 34 gives 0.66 without the 1.5 boost. Health 40 and intimacy 7 are just outside it.
+  expect(calculateGhostingRisk(contactAt(8, 27), NOW)).toBe(0.99);
+  expect(calculateGhostingRisk(contactAt(8, 26), NOW)).toBe(0.6);
+  expect(calculateGhostingRisk(contactAt(7, 34), NOW)).toBe(0.69);
+});

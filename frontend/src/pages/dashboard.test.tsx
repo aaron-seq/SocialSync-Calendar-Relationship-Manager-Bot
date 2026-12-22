@@ -50,7 +50,7 @@ function mockContacts(contacts: Contact[], error: string | null = null) {
 function mockDrafts(error: string | null = null) {
   vi.mocked(useDrafts).mockReturnValue({
     drafts: [], isLoading: false, isGenerating: false, error, refetch: refetchDrafts, generateDraft,
-    approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(),
+    approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(), markSent: vi.fn(), undoMarkSent: vi.fn(),
   });
 }
 

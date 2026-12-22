@@ -56,7 +56,7 @@ export function useRealtime({
           filter,
         },
         (payload: any) => {
-          logger.debug(`Realtime event on ${table}:`, payload);
+          logger.debug(`Realtime ${payload.eventType} on ${table}`);
           
           switch (payload.eventType) {
             case 'INSERT':

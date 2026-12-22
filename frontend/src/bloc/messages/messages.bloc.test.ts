@@ -35,6 +35,19 @@ it('updates the displayed edited text and returns an approved draft to review', 
   expect(result.current.drafts[0].status).toBe('APPROVED_WAITING');
 });
 
+it('keeps the queue and the error while a failed background refetch is retried', async () => {
+  vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValueOnce({ success: true, data: [draft], error: null });
+  vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') });
+  const { result } = renderHook(() => useMessages());
+  await waitFor(() => expect(result.current.drafts).toHaveLength(1));
+  await act(async () => { await result.current.refetch(); });
+  expect(result.current).toMatchObject({ drafts: [{ id: draft.id }], error: 'offline', isLoading: false });
+
+  vi.mocked(MessagesSDK.getPendingDrafts).mockReturnValueOnce(new Promise(() => {}));
+  act(() => { void result.current.refetch(); });
+  expect(result.current.error).toBe('offline');
+});
+
 type Bloc = ReturnType<typeof useMessages>;
 it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>]>([
   ['approveDraft', bloc => bloc.approveDraft(draft)],

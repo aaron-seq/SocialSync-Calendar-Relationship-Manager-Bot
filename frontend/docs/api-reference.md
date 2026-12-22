@@ -74,11 +74,15 @@ The UI currently generates ad-hoc check-ins. Call the SDK with a stored event UU
 
 Fetches all drafts with status `WAITING_FOR_REVIEW` or `APPROVED_WAITING`.
 
-### `approveDraft(draftId)`, `updateDraft(draftId, content)`, `rejectDraft(draftId)`
+### `approveDraft(draftId, updatedAt)`, `updateDraft(draftId, content)`, `rejectDraft(draftId)`
 
-Return `Promise<SDKResponse<void>>`. Approval requires `WAITING_FOR_REVIEW`. Edit/cancel accept review or approved drafts; editing trims nonblank content and resets approval. Each update filters by ID and allowed status and checks that exactly one row was returned. Missing/inaccessible/ineligible drafts return failure instead of success. Status guards do not detect simultaneous edits within the same state.
+Approval requires `WAITING_FOR_REVIEW` and an `updatedAt` equal to the one loaded with the draft, so text changed in another tab is not approved unseen. `updateDraft` returns the new `updatedAt`. Edit/cancel accept review or approved drafts; editing trims nonblank content and resets approval. Each update filters by ID and allowed status and checks that exactly one row was returned. Missing/inaccessible/ineligible drafts return failure instead of success. Two edits at the same time are not detected; the last one wins.
 
-Approval only updates queue state; the repository does not send messages.
+### `markSent(draftId)`, `undoMarkSent(draftId)`
+
+Return `Promise<SDKResponse<void>>`. `markSent` takes an approved draft to `SENT` and logs one interaction for the contact; `undoMarkSent` takes both back. Each is one database transaction and needs `database/migrations/0002_mark_draft_sent.sql` on older projects.
+
+The app never sends messages. `SENT` means the user said they sent it.
 
 ## Data Types
 

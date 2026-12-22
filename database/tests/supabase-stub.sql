@@ -25,3 +25,6 @@ grant usage on schema public to anon, authenticated;
 -- Supabase grants table access to the API roles by default; RLS decides rows.
 alter default privileges for role schema_owner in schema public
   grant select, insert, update, delete on tables to anon, authenticated;
+-- It also grants execute on new functions, so revoking from public is not enough.
+alter default privileges for role schema_owner in schema public
+  grant execute on functions to anon, authenticated;

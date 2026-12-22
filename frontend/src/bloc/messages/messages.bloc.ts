@@ -41,7 +41,8 @@ export function useMessages() {
   });
 
   const fetchDrafts = useCallback(async () => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    // The last error stays until the new result is in.
+    setState(prev => ({ ...prev, isLoading: true }));
     
     const result = await MessagesSDK.getPendingDrafts();
 
@@ -54,12 +55,13 @@ export function useMessages() {
       });
       telemetry.track('drafts.loaded', { count: result.data.length });
     } else {
-      setState({
-        drafts: [],
+      // Keep what is on screen: an empty queue would read as nothing to review.
+      setState(prev => ({
+        drafts: prev.drafts,
         isLoading: false,
         isGenerating: false,
         error: result.error.message,
-      });
+      }));
       logger.error('Failed to load drafts', { error: result.error });
     }
   }, []);
