@@ -60,7 +60,9 @@ export function useEvents() {
       return;
     }
 
-    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current, error: null }));
+    // An earlier error stays until this result is in: clearing it now would
+    // show a failed load as an empty calendar for as long as the retry takes.
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
 
     // SDK handles mapping and error normalization
     const result = await EventsSDK.getEvents();
@@ -74,11 +76,13 @@ export function useEvents() {
       });
       telemetry.track('events.loaded', { count: result.data.length });
     } else {
-      setState({
-        events: [],
+      // Keep whatever is on screen: a failed background refetch must not
+      // empty the list (it would read as "No events yet").
+      setState(prev => ({
+        events: prev.events,
         isLoading: false,
         error: result.error.message,
-      });
+      }));
       logger.error('Failed to load events', { error: result.error });
     }
   }, []);
