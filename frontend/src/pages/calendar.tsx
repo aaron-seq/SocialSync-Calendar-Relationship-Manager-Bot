@@ -147,7 +147,7 @@ export function Calendar() {
             {visibleEvents.length > 0 ? (
               <Timeline 
                 events={visibleEvents}
-                onEventClick={(event) => setSelectedEvent(event as EventWithContact)}
+                onEventClick={setSelectedEvent}
               />
             ) : events.length > 0 ? (
               <EmptyState

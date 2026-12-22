@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays, parseISO } from 'date-fns';
 import type { EventWithContact } from '@/types';
+import { expandRecurringEvents } from '@/utils/date-logic';
 import { calculateDaysUntil, getEventsInRange } from './events.bloc';
 
 const event: EventWithContact = {
@@ -22,6 +24,28 @@ const event: EventWithContact = {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+describe.each(['UTC', 'Asia/Kolkata', 'America/Los_Angeles'])('calculateDaysUntil in %s', zone => {
+  beforeEach(() => { vi.stubEnv('TZ', zone); });
+
+  it.each([
+    ['across the year end', '1990-01-03', '2026-12-28T12:00', 6],
+    ['to a 29 February birthday on 1 March', '2000-02-29', '2027-02-27T12:00', 2],
+    ['to a 29 February birthday in a leap year', '2000-02-29', '2028-02-27T12:00', 2],
+  ])('counts %s', (_case, eventDate, localTime, days) => {
+    const now = parseISO(localTime);
+    vi.setSystemTime(now);
+    const [next] = expandRecurringEvents([{ ...event, eventDate, recurrenceRule: 'YEARLY' }], now, addDays(now, 30));
+    expect(calculateDaysUntil(next.eventDate)).toBe(days);
+  });
+
+  it('is 0 from the first to the last minute of the day', () => {
+    vi.setSystemTime(new Date(2027, 0, 3, 0, 0));
+    expect(calculateDaysUntil('2027-01-03')).toBe(0);
+    vi.setSystemTime(new Date(2027, 0, 3, 23, 59));
+    expect(calculateDaysUntil('2027-01-03')).toBe(0);
+  });
 });
 
 describe('calendar day calculations', () => {

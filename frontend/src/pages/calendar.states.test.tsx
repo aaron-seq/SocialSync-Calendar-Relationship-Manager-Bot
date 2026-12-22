@@ -115,6 +115,32 @@ describe('Calendar filter', () => {
   });
 });
 
+describe('Calendar timeline rows', () => {
+  const row = (name: string) => screen.getByRole('heading', { name }).parentElement;
+
+  it('shows the countdown, and Turns N when the birth year is known', () => {
+    renderCalendar([
+      event({ originalYear: 1990 }),
+      event({ id: 'e2', contactName: 'Bob' }),
+      event({ id: 'e3', contactName: 'Cara', eventType: 'ANNIVERSARY', originalYear: 2010 }),
+    ]);
+
+    expect(row('Alice')).toHaveTextContent(/in 6 days · Turns 37$/);
+    expect(row('Bob')).toHaveTextContent(/in 6 days$/);
+    expect(row('Cara')).toHaveTextContent(/in 6 days$/);
+    expect(screen.getAllByText(/Turns/)).toHaveLength(1);
+  });
+
+  it.each([
+    ['2026-12-28', 'Today'],
+    ['2026-12-29', 'in 1 day'],
+    ['2026-12-23', '5 days ago'],
+  ])('counts %s as "%s"', (eventDate, countdown) => {
+    renderCalendar([event({ eventDate })]);
+    expect(within(row('Alice')!).getByText(countdown)).toBeInTheDocument();
+  });
+});
+
 it('labels the counts Upcoming, because they are not limited to this month', () => {
   renderCalendar([event({ eventDate: '2027-09-01' })]);
 

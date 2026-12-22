@@ -23,6 +23,8 @@ import { useDrafts } from '@/bloc/messages/messages.bloc';
 import { useInteractions } from '@/bloc/interactions/interactions.bloc';
 import { ReachOutCard } from '@/components/contacts/reach-out-card';
 import { selectReachOut } from '@/utils/cadence';
+import { turningAge } from '@/utils/date-logic';
+import { parseISO } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   AlertTriangle, 
@@ -311,6 +313,7 @@ export function Dashboard() {
               <div className={cn('space-y-3', eventsError && 'mt-3')}>
                 {upcomingEvents.map((event) => {
                   const daysUntil = calculateDaysUntil(event.eventDate);
+                  const age = turningAge(event, parseISO(event.eventDate));
                   return (
                     <motion.div
                       key={event.id}
@@ -328,7 +331,9 @@ export function Dashboard() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-starlight truncate">{event.contactName}</p>
-                        <p className="text-xs text-moon-dust">{event.eventType}</p>
+                        <p className="text-xs text-moon-dust">
+                          {event.eventType}{age !== null && ` · Turns ${age}`}
+                        </p>
                       </div>
                       <span className="text-xs text-neon-violet font-medium">
                         {daysUntil === 0 ? 'Today' : daysUntil === 1 ? '1d' : `${daysUntil}d`}

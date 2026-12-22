@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { subDays } from 'date-fns';
 import { Dashboard } from '@/pages/dashboard';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
@@ -85,6 +85,25 @@ beforeEach(() => {
   vi.mocked(useInteractions).mockReturnValue({
     logs: [], isLoading: false, error: null, isLogging: () => false,
     refetch: vi.fn(), quickLog, remove: undo, undo,
+  });
+});
+
+describe('Dashboard: Upcoming list', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('shows Turns N only for birthdays with a known birth year, and the same countdowns', () => {
+    vi.setSystemTime(new Date(2026, 11, 28, 12));
+    mockEvents([
+      event({ id: 'e1', contactName: 'Alice', eventDate: '2026-12-28' }),
+      event({ id: 'e2', contactName: 'Bob', eventDate: '2026-12-29', eventType: 'ANNIVERSARY', originalYear: 2010 }),
+      event({ id: 'e3', contactName: 'Cara', eventDate: '2027-01-03', originalYear: 1990 }),
+    ]);
+    renderDashboard();
+
+    const row = (name: string) => screen.getByText(name).parentElement!.parentElement;
+    expect(row('Alice')).toHaveTextContent('AliceBIRTHDAYToday');
+    expect(row('Bob')).toHaveTextContent('BobANNIVERSARY1d');
+    expect(row('Cara')).toHaveTextContent('CaraBIRTHDAY · Turns 376d');
   });
 });
 
