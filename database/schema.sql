@@ -701,3 +701,15 @@ end $$;
 
 revoke execute on function public.delete_my_data() from public, anon;
 grant execute on function public.delete_my_data() to authenticated;
+
+-- =============================================================================
+-- 11. TABLE ACCESS
+-- =============================================================================
+-- Projects made since 30 May 2026 give the API roles no access to new tables:
+-- https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically
+-- This lets signed-in users reach the tables; the policies above still decide
+-- which rows. Anonymous sign-ins count as signed in. The anon role, a caller with
+-- no session, gets nothing. A new table that the app uses must be added here.
+grant select, insert, update, delete
+  on contacts, events, interaction_logs, message_queue, user_assets, user_preferences
+  to authenticated;

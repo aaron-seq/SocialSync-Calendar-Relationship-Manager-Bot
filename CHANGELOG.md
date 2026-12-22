@@ -21,6 +21,7 @@ Changes that people using SocialSync would notice. The format follows [Keep a Ch
 
 ### Fixed
 
+- `schema.sql` works on Supabase projects made since 30 May 2026. Before, every page failed with "permission denied".
 - A lost connection no longer replaces your saved account with an empty one.
 - Pages say when loading failed, instead of looking empty.
 - Birthdays and recurring events show on the right local day.

@@ -33,6 +33,10 @@ const readSql = (file: string) => readFileSync(path.join(import.meta.dirname, fi
 async function createDatabase(): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { uuid_ossp } });
   await db.exec(readSql('../../database/tests/supabase-stub.sql'));
+  // The stub grants what older Supabase projects did. New projects grant nothing
+  // on tables, so take that back: schema.sql has to work on its own.
+  await db.exec(`alter default privileges for role schema_owner in schema public
+    revoke all on tables from anon, authenticated`);
   await db.exec(`set role schema_owner; ${readSql('../../database/schema.sql')}; reset role;`);
   await db.exec(`set timezone = 'UTC'`);
 
@@ -191,6 +195,7 @@ export async function createDemoSupabase() {
     const url = new URL(req.url ?? '/', 'http://localhost');
     let answer: Answer;
     try {
+      req.setEncoding('utf8'); // Without it, a character split between two chunks breaks.
       let text = '';
       for await (const chunk of req) text += chunk;
       const body = text ? JSON.parse(text) : {};

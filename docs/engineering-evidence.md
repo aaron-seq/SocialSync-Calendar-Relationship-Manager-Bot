@@ -24,6 +24,10 @@ for zone in UTC Asia/Kolkata America/Los_Angeles; do
 done
 ```
 
+## Access to tables
+
+Supabase gave the API roles access to every new table until 30 May 2026; since then new projects get none. `database/schema.sql` grants what signed-in users need. The two database checks cover one case each: `database/tests/rls-smoke.sh` keeps the old, wider access so that the row-level security policies are all that protects the rows, and the demo test takes it away so that a missing grant fails.
+
 ## Dependencies
 
 - `@electric-sql/pglite` (development only) is Postgres compiled to WebAssembly. `npm run demo` runs `database/schema.sql` in it, so the demo and its test use the real tables and row-level security without Docker or an account.
