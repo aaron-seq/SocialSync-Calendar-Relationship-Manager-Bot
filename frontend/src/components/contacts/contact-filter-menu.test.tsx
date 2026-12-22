@@ -48,3 +48,16 @@ describe('ContactFilterMenu', () => {
     expect(onChange).toHaveBeenLastCalledWith(DEFAULT_CONTACT_FILTERS);
   });
 });
+
+describe('ContactFilterMenu keyboard', () => {
+  it('closes on Escape and gives focus back to the Filter button', () => {
+    render(<ContactFilterMenu filters={DEFAULT_CONTACT_FILTERS} onChange={vi.fn()} tags={[]} />);
+    const button = screen.getByRole('button', { name: 'Filter' });
+    fireEvent.click(button);
+    const relation = screen.getByLabelText('Relationship');
+    relation.focus();
+    fireEvent.keyDown(relation, { key: 'Escape' });
+    expect(screen.queryByLabelText('Relationship')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+});
