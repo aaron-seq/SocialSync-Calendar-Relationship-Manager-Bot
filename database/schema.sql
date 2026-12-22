@@ -469,9 +469,12 @@ create policy "Users can manage own preferences"
 -- ============================================================
 -- 9. HELPER VIEWS
 -- ============================================================
+-- security_invoker = true runs each view with the caller's rights, so the
+-- row-level security policies above apply to view queries too.
 
 -- Upcoming events with contact info
-create view upcoming_events_with_contacts as
+create view upcoming_events_with_contacts
+  with (security_invoker = true) as
 select 
   e.*,
   c.full_name as contact_name,
@@ -486,7 +489,8 @@ where e.event_date >= current_date
 order by e.event_date asc;
 
 -- Messages pending review
-create view pending_review_messages as
+create view pending_review_messages
+  with (security_invoker = true) as
 select 
   mq.*,
   c.full_name as contact_name,
@@ -500,7 +504,8 @@ where mq.status = 'WAITING_FOR_REVIEW'
 order by mq.scheduled_send_time asc;
 
 -- Contact health dashboard
-create view contact_health_dashboard as
+create view contact_health_dashboard
+  with (security_invoker = true) as
 select 
   c.id,
   c.full_name,
