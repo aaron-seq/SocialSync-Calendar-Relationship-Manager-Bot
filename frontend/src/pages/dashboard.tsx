@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { OrbitView } from '@/components/orbit-view/orbit-view';
 import { GlassCard } from '@/components/ui/glass-card';
+import { LoadError } from '@/components/ui/load-error';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useContacts, countCriticalContacts, calculateAverageHealth } from '@/bloc/contacts/contacts.bloc';
@@ -43,7 +44,7 @@ export function Dashboard() {
   const navigate = useNavigate();
   const { contacts, isLoading: contactsLoading, refetch: refetchContacts } = useContacts();
   const interactions = useInteractions(null, { onChange: refetchContacts });
-  const { events, isLoading: eventsLoading } = useEvents();
+  const { events, isLoading: eventsLoading, error: eventsError, refetch: refetchEvents } = useEvents();
   const { drafts, isGenerating, generateDraft } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
@@ -303,8 +304,11 @@ export function Dashboard() {
               </button>
             </div>
             
+            {eventsError && (
+              <LoadError what="events" error={eventsError} stale={events.length > 0} onRetry={refetchEvents} />
+            )}
             {upcomingEvents.length > 0 ? (
-              <div className="space-y-3">
+              <div className={cn('space-y-3', eventsError && 'mt-3')}>
                 {upcomingEvents.map((event) => {
                   const daysUntil = calculateDaysUntil(event.eventDate);
                   return (
@@ -333,7 +337,7 @@ export function Dashboard() {
                   );
                 })}
               </div>
-            ) : (
+            ) : !eventsError && (
               <div className="text-center py-6">
                 <Calendar className="w-8 h-8 text-moon-dust/30 mx-auto mb-2" />
                 <p className="text-sm text-moon-dust">No upcoming events</p>

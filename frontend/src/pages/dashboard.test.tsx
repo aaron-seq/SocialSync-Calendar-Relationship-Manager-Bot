@@ -1,11 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subDays } from 'date-fns';
 import { Dashboard } from '@/pages/dashboard';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
+import { useEvents } from '@/bloc/events/events.bloc';
 import { useInteractions } from '@/bloc/interactions/interactions.bloc';
-import type { Contact } from '@/types';
+import type { Contact, EventWithContact } from '@/types';
 
 vi.mock('@/bloc/contacts/contacts.bloc', async importOriginal => ({
   ...await importOriginal<typeof import('@/bloc/contacts/contacts.bloc')>(),
@@ -17,7 +18,7 @@ vi.mock('@/bloc/interactions/interactions.bloc', async importOriginal => ({
 }));
 vi.mock('@/bloc/events/events.bloc', async importOriginal => ({
   ...await importOriginal<typeof import('@/bloc/events/events.bloc')>(),
-  useEvents: () => ({ events: [], isLoading: false }),
+  useEvents: vi.fn(),
 }));
 vi.mock('@/bloc/messages/messages.bloc', () => ({
   useDrafts: () => ({ drafts: [], isGenerating: false, generateDraft: vi.fn() }),
@@ -34,6 +35,21 @@ const person = (i: number, daysAgo: number | null): Contact => ({
 const quickLog = vi.fn();
 const undo = vi.fn();
 const refetch = vi.fn();
+const refetchEvents = vi.fn();
+
+function mockEvents(events: EventWithContact[], error: string | null = null) {
+  vi.mocked(useEvents).mockReturnValue({
+    events, isLoading: false, error, refetch: refetchEvents,
+    addEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+  });
+}
+
+const event = (over: Partial<EventWithContact>): EventWithContact => ({
+  id: 'e1', seriesId: 'e1', contactId: 'c1', contactName: 'Alice', eventType: 'BIRTHDAY',
+  eventDate: new Date().toISOString(), recurrenceRule: 'YEARLY', significanceLevel: 'MEDIUM',
+  automationOverride: 'USE_CONTACT_DEFAULT', reminderDaysBefore: [], createdAt: '', updatedAt: '',
+  contactHealthScore: 80, contactAutoPolicy: 'ALWAYS_REVIEW', ...over,
+});
 
 function Where() {
   const location = useLocation();
@@ -62,11 +78,43 @@ beforeEach(() => {
     contacts, isLoading: false, error: null, refetch,
     addContact: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn(),
   });
+  mockEvents([]);
+  refetchEvents.mockResolvedValue(undefined);
   quickLog.mockResolvedValue({ id: 'log-1' });
   undo.mockResolvedValue(undefined);
   vi.mocked(useInteractions).mockReturnValue({
     logs: [], isLoading: false, error: null, isLogging: () => false,
     refetch: vi.fn(), quickLog, remove: undo, undo,
+  });
+});
+
+describe('Dashboard: Upcoming when events fail to load', () => {
+  it('shows the error with Retry instead of the empty state', async () => {
+    mockEvents([], 'Network error');
+    renderDashboard();
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Could not load events: Network error');
+    expect(screen.queryByText('No upcoming events')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add Event' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(refetchEvents).toHaveBeenCalledTimes(1);
+    expect(await within(alert).findByRole('button', { name: 'Retry' })).toBeEnabled();
+  });
+
+  it('keeps the loaded events below the error', () => {
+    mockEvents([event({})], 'Network error');
+    renderDashboard();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh events: Network error');
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+  });
+
+  it('still shows the empty state when there is no error', () => {
+    renderDashboard();
+    expect(screen.getByText('No upcoming events')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 

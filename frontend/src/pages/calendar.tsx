@@ -15,6 +15,7 @@ import { motion } from 'framer-motion';
 import { Timeline } from '@/components/calendar/timeline';
 import { GlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { LoadError } from '@/components/ui/load-error';
 import { EventForm } from '@/components/forms/event-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { useEvents, calculateDaysUntil, countByEventType } from '@/bloc/events/events.bloc';
@@ -24,7 +25,7 @@ import { Calendar as CalendarIcon, Plus, Filter } from 'lucide-react';
 import type { Event, EventWithContact } from '@/types';
 
 export function Calendar() {
-  const { events, isLoading: eventsLoading, addEvent, deleteEvent } = useEvents();
+  const { events, isLoading: eventsLoading, error: eventsError, refetch: refetchEvents, addEvent, deleteEvent } = useEvents();
   const { contacts, isLoading: contactsLoading } = useContacts();
   const { toasts, addToast, dismissToast } = useToasts();
   
@@ -135,13 +136,16 @@ export function Calendar() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Timeline - 2 columns */}
         <div className="lg:col-span-2">
-          <GlassCard className="p-6">
+          <GlassCard className="p-6 space-y-6">
+            {eventsError && (
+              <LoadError what="events" error={eventsError} stale={events.length > 0} onRetry={refetchEvents} />
+            )}
             {events.length > 0 ? (
               <Timeline 
                 events={events}
                 onEventClick={(event) => setSelectedEvent(event as EventWithContact)}
               />
-            ) : (
+            ) : !eventsError && (
               <EmptyState
                 icon={CalendarIcon}
                 title="No events yet"
