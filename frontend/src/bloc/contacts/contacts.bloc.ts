@@ -28,15 +28,19 @@ interface ContactsState {
 // BUSINESS LOGIC FUNCTIONS
 // =============================================================================
 
-/** Case-insensitive search over name, nickname, email and tags. */
+/** Lower case without accents, so "jose" finds "José". */
+function fold(text: string): string {
+  return text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+/** Search over name, nickname, email and tags, ignoring case and accents. "#tag" finds tags. */
 export function filterContactsByQuery(contacts: Contact[], query: string): Contact[] {
-  const q = query.trim().toLowerCase();
+  const q = fold(query.trim());
   if (!q) return contacts;
+  const tagQuery = q.replace(/^#/, '');
   return contacts.filter(contact =>
-    contact.fullName.toLowerCase().includes(q) ||
-    contact.nickname?.toLowerCase().includes(q) ||
-    contact.email?.toLowerCase().includes(q) ||
-    contact.tags?.some(tag => tag.toLowerCase().includes(q))
+    [contact.fullName, contact.nickname, contact.email].some(text => text && fold(text).includes(q)) ||
+    contact.tags?.some(tag => fold(tag).includes(tagQuery))
   );
 }
 
@@ -84,8 +88,9 @@ export function useContacts() {
     error: null,
   });
 
-  // Only the first load shows the loading state. Later refetches (after a
-  // write or a realtime event) keep the current list on screen.
+  // Only the first load (and retries until one succeeds) shows the loading
+  // state. Later refetches (after a write or a realtime event) keep the
+  // current list on screen.
   const hasLoadedRef = useRef(false);
 
   const fetchContacts = useCallback(async () => {
@@ -93,9 +98,9 @@ export function useContacts() {
     
     // Use SDK
     const result = await ContactsSDK.getContacts();
-    hasLoadedRef.current = true;
 
     if (result.success) {
+      hasLoadedRef.current = true;
       setState({
         // Most overdue first, from the recomputed last-contact data (B9).
         contacts: sortByUrgency(result.data),
@@ -156,6 +161,9 @@ export function useContacts() {
   const deleteContact = useCallback(async (id: string) => {
     const result = await ContactsSDK.deleteContact(id);
     if (!result.success) throw result.error;
+    // Drop it now: the refetch takes a moment and can fail, and deleting it a
+    // second time would report "not found".
+    setState(prev => ({ ...prev, contacts: prev.contacts.filter(c => c.id !== id) }));
     fetchContacts();
     return true;
   }, [fetchContacts]);
