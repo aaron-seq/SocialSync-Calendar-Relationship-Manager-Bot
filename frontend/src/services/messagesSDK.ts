@@ -1,7 +1,7 @@
 import { getSupabaseClient } from './supabase.service';
 import { telemetry } from '@/utils/telemetry';
-import type { Draft, DraftWithContext, Contact, Event } from '@/types';
-import type { SDKResponse } from './contactsSDK';
+import type { Draft, DraftWithContext, Event } from '@/types';
+import { ContactsSDK, type SDKResponse } from './contactsSDK';
 import { generateDraftContent } from './llm.service';
 import { determineDraftStatus } from '@/utils/automation-policy';
 
@@ -59,26 +59,7 @@ export class MessagesSDK {
         }
 
         // 3. Generate Content
-        // Map snake_case DB to camelCase for AI Service
-        const contactModel: Contact = {
-          id: contact.id,
-          userId: contact.user_id,
-          fullName: contact.full_name,
-          nickname: contact.nickname,
-          intimacyLevel: contact.intimacy_level,
-          lastInteractionDate: contact.last_interaction_date,
-          relationType: contact.relation_type,
-          defaultAutoPolicy: contact.default_auto_policy,
-          healthScore: contact.health_score,
-          ghostingRiskScore: contact.ghosting_risk_score,
-          avatarUrl: contact.avatar_url,
-          defaultChannel: contact.default_channel,
-          notes: contact.notes,
-          tags: contact.tags || [],
-          createdAt: contact.created_at,
-          updatedAt: contact.updated_at
-        };
-
+        const contactModel = ContactsSDK.mapDatabaseToContact(contact);
         const generation = await generateDraftContent(contactModel, event);
         const { content, rationale, modelUsed } = generation;
         if (!generation.success || typeof content !== 'string' || !content.trim()) {
@@ -134,7 +115,9 @@ export class MessagesSDK {
             contacts (
               full_name,
               avatar_url,
-              health_score
+              health_score,
+              last_interaction_date,
+              intimacy_level
             ),
             events (
               event_type,
@@ -150,7 +133,7 @@ export class MessagesSDK {
           ...this.mapDatabaseToDraft(row),
           contactName: row.contacts.full_name,
           contactAvatar: row.contacts.avatar_url,
-          healthScore: row.contacts.health_score,
+          healthScore: ContactsSDK.mapDatabaseToContact(row.contacts).healthScore,
           eventType: row.events?.event_type,
           eventName: row.events?.event_name,
           // Explicitly map these fields to ensure frontend gets them

@@ -132,7 +132,8 @@ export class ContactsSDK {
 
 
 
-  private static mapDatabaseToContact(row: any): Contact {
+  /** The one contacts row mapper; MessagesSDK uses it too. */
+  static mapDatabaseToContact(row: any): Contact {
     const contact: Contact = {
       id: row.id,
       userId: row.user_id,

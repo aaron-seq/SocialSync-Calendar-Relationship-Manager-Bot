@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { subDays } from 'date-fns';
 import { MessagesSDK } from './messagesSDK';
+import { ContactsSDK } from './contactsSDK';
 import { generateDraftContent } from './llm.service';
 import type { AutoPolicy, AutomationOverride, MessageStatus, SignificanceLevel } from '@/types';
 
@@ -78,6 +80,32 @@ describe('MessagesSDK generation', () => {
     });
   }
 
+  it('saves the draft row with its content, contact, event, status and platform', async () => {
+    const result = await MessagesSDK.generateDraft(contact.id, event.id);
+    expect(result.success).toBe(true);
+    expect(saved).toMatchObject({
+      generated_content: generated.content, contact_id: contact.id, event_id: event.id,
+      status: 'WAITING_FOR_REVIEW', platform_used: 'EMAIL',
+    });
+  });
+
+  it('gives generation the same contact the Contacts page shows', async () => {
+    Object.assign(contactRow, {
+      phone_number: '+15550100', email: 'alex@example.com', instagram_handle: 'alex.example',
+      health_score: 95, intimacy_level: 9, last_interaction_date: subDays(new Date(), 90).toISOString(),
+    });
+    const result = await MessagesSDK.generateDraft(contact.id);
+    const [draftContact] = vi.mocked(generateDraftContent).mock.calls[0];
+
+    vi.stubGlobal('fetch', vi.fn(async () => json([contactRow])));
+    const listed = await ContactsSDK.getContacts();
+    expect(draftContact).toEqual(listed.data![0]);
+    expect(draftContact).toMatchObject({
+      phoneNumber: '+15550100', email: 'alex@example.com', instagramHandle: 'alex.example', healthScore: 0,
+    });
+    expect(result.data?.healthScore).toBe(0);
+  });
+
   it('passes full event context to generation and returns usable contact context', async () => {
     const result = await MessagesSDK.generateDraft(contact.id, event.id);
     expect(generateDraftContent).toHaveBeenCalledWith(expect.objectContaining({ fullName: contact.full_name }),
@@ -114,6 +142,26 @@ describe('MessagesSDK generation', () => {
     expect(result.success).toBe(true);
     expect(saved.status).toBe('WAITING_FOR_REVIEW');
     expect(result.data?.contactName).toBe(contact.full_name);
+  });
+});
+
+describe('MessagesSDK.getPendingDrafts', () => {
+  it('shows the recomputed health score, not the stored one', async () => {
+    let select = '';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      select = new URL(String(input)).searchParams.get('select') ?? '';
+      return json([{
+        id: 'draft-1', contact_id: contact.id, status: 'WAITING_FOR_REVIEW', generated_content: 'Hi', events: null,
+        contacts: {
+          full_name: contact.full_name, health_score: 95, intimacy_level: 9,
+          last_interaction_date: subDays(new Date(), 90).toISOString(),
+        },
+      }]);
+    }));
+    const result = await MessagesSDK.getPendingDrafts();
+    expect(select).toMatch(/contacts\([^)]*last_interaction_date[^)]*\)/);
+    expect(select).toMatch(/contacts\([^)]*intimacy_level[^)]*\)/);
+    expect(result.data![0].healthScore).toBe(0);
   });
 });
 
