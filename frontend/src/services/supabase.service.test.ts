@@ -1,0 +1,236 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The real supabase-js client runs here; only the network is faked. The bugs
+// these tests cover live in how the app reacts to what the library does.
+
+const ANON_KEY = 'anon-key';
+let project = 0;
+let storageKey = '';
+/** Answers a request to the auth server. Replaced per test. */
+let answer: (path: string) => Promise<Response> | Response;
+let requests: string[] = [];
+
+/** auth-js reads the error `code` only when the version header is there, as the real server sends it. */
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'X-Supabase-Api-Version': '2024-01-01' },
+  });
+
+const now = () => Math.floor(Date.now() / 1000);
+
+function session(userId: string, expiresIn = 3600) {
+  return {
+    access_token: `access-${userId}`,
+    refresh_token: `refresh-${userId}`,
+    token_type: 'bearer',
+    expires_in: expiresIn,
+    expires_at: now() + expiresIn,
+    user: { id: userId, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '' },
+  };
+}
+
+const store = (value: unknown) => localStorage.setItem(storageKey, JSON.stringify(value));
+const storedUser = () => JSON.parse(localStorage.getItem(storageKey) ?? 'null')?.user.id ?? null;
+const signUps = () => requests.filter(path => path === '/auth/v1/signup').length;
+
+/** A page load: the module and its client start again, storage stays. */
+async function load() {
+  vi.resetModules();
+  return import('./supabase.service');
+}
+
+/** Run a call to the end, through the library's retry delays. */
+async function settle<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => {});
+  await vi.advanceTimersByTimeAsync(70_000);
+  return promise;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00Z') });
+  localStorage.clear();
+  // A new project per test keeps clients from earlier tests away from this
+  // test's storage key and broadcast channel.
+  project += 1;
+  storageKey = `sb-p${project}-auth-token`;
+  vi.stubEnv('VITE_SUPABASE_URL', `https://p${project}.supabase.test`);
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', ANON_KEY);
+  requests = [];
+  answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : json(404, {}));
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const { pathname } = new URL(String(input));
+    requests.push(pathname);
+    return answer(pathname);
+  }));
+  for (const method of ['error', 'warn', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const refused = () => json(400, { code: 'refresh_token_not_found', message: 'Invalid Refresh Token: Refresh Token Not Found' });
+
+describe('ensureSession', () => {
+  it('signs in anonymously on a true first run', async () => {
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession())).toEqual({ success: true, data: 'new-user' });
+    expect(signUps()).toBe(1);
+    expect(storedUser()).toBe('new-user');
+  });
+
+  it('uses a stored session that is still valid', async () => {
+    store(session('owner'));
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession())).toEqual({ success: true, data: 'owner' });
+    expect(signUps()).toBe(0);
+  });
+
+  it.each<[string, () => Response]>([
+    ['the network is down', () => { throw new TypeError('Failed to fetch'); }],
+    ['the server answers 503', () => json(503, { message: 'unavailable' })],
+    ['the server answers 500', () => json(500, { code: 'unexpected_failure', message: 'Database error' })],
+    ['the server is rate limiting', () => json(429, { code: 'over_request_rate_limit', message: 'Too many requests' })],
+    ['the gateway refuses the API key', () => json(401, { message: 'Invalid API key' })],
+    ['a proxy answers with an HTML page', () => new Response('<html>', { status: 400, headers: { 'Content-Type': 'text/html' } })],
+  ])('keeps the account when the refresh fails because %s', async (_reason, refresh) => {
+    store(session('owner', -60));
+    answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : refresh());
+    const { ensureSession } = await load();
+
+    const result = await settle(ensureSession());
+
+    expect(storedUser()).toBe('owner');
+    expect(signUps()).toBe(0);
+    expect(result).toMatchObject({ success: false, error: { code: 'AUTH_ERROR' } });
+
+    // Retry once the service is back: same account.
+    answer = () => json(200, session('owner'));
+    expect(await settle(ensureSession())).toEqual({ success: true, data: 'owner' });
+  });
+
+  it('gives up waiting after 10 seconds, without signing in', async () => {
+    store(session('owner', -60));
+    answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : new Promise<Response>(() => {}));
+    const { ensureSession } = await load();
+    const pending = ensureSession();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await Promise.race([pending, Promise.resolve('still waiting')]))
+      .toMatchObject({ success: false, error: { code: 'AUTH_ERROR' } });
+    expect(signUps()).toBe(0);
+    expect(storedUser()).toBe('owner');
+  });
+
+  it('reports a refused sign-in instead of starting an empty account, also after a reload', async () => {
+    // Nothing but the stored session marks this browser as used before.
+    store(session('owner', -60));
+    answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : refused());
+
+    let service = await load();
+    expect(await settle(service.ensureSession())).toMatchObject({ success: false, error: { code: 'SESSION_LOST' } });
+    service = await load();
+    expect(await settle(service.ensureSession())).toMatchObject({ success: false, error: { code: 'SESSION_LOST' } });
+    expect(signUps()).toBe(0);
+
+    // Only the explicit choice creates a new account.
+    expect(await settle(service.ensureSession({ startFresh: true }))).toEqual({ success: true, data: 'new-user' });
+    expect(signUps()).toBe(1);
+  });
+
+  it('reports a session that disappeared from storage after a successful run', async () => {
+    await settle((await load()).ensureSession());
+    localStorage.removeItem(storageKey);
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession())).toMatchObject({ success: false, error: { code: 'SESSION_LOST' } });
+    expect(signUps()).toBe(1);
+  });
+
+  it('does not replace a session that cannot be refreshed right now, even when starting fresh', async () => {
+    store(session('owner', -60));
+    answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : json(503, {}));
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession({ startFresh: true }))).toMatchObject({ success: false, error: { code: 'AUTH_ERROR' } });
+    expect(storedUser()).toBe('owner');
+    expect(signUps()).toBe(0);
+  });
+
+  it('says when anonymous sign-ins are disabled', async () => {
+    answer = () => json(422, { code: 'anonymous_provider_disabled', message: 'Anonymous sign-ins are disabled' });
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession())).toMatchObject({
+      success: false,
+      error: { code: 'ANONYMOUS_DISABLED', message: 'Anonymous sign-ins are disabled' },
+    });
+  });
+});
+
+describe('getUserId', () => {
+  it('returns the id of the stored session, or null when there is none', async () => {
+    const { getUserId } = await load();
+    expect(await settle(getUserId())).toBeNull();
+    store(session('owner'));
+    expect(await settle(getUserId())).toBe('owner');
+  });
+
+  it('rejects when the session exists but cannot be refreshed', async () => {
+    store(session('owner', -60));
+    answer = () => json(503, {});
+    const { getUserId } = await load();
+    await expect(settle(getUserId())).rejects.toThrow(/503/);
+  });
+});
+
+describe('requests without a session', () => {
+  // The library falls back to the anon key, and row-level security then
+  // answers every read with an empty list.
+  beforeEach(() => { answer = path => (path.startsWith('/rest/') ? json(200, []) : json(503, {})); });
+
+  it('fails a read instead of returning an empty list', async () => {
+    store(session('owner', -60));
+    const { getSupabaseClient } = await load();
+    const { data, error } = await settle(Promise.resolve(getSupabaseClient().from('contacts').select()));
+    expect(data).toBeNull();
+    expect(error?.message).toMatch(/no valid session/i);
+  });
+
+  it('sends a read that has a session', async () => {
+    store(session('owner'));
+    const { getSupabaseClient } = await load();
+    const { data, error } = await settle(Promise.resolve(getSupabaseClient().from('contacts').select()));
+    expect({ data, error }).toEqual({ data: [], error: null });
+  });
+});
+
+describe('onSessionChange', () => {
+  it('does not report a loss on a first run, where there is no session yet', async () => {
+    const { onSessionChange } = await load();
+    const callback = vi.fn();
+    onSessionChange(callback);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('reports the user on a refresh and null when the session is refused', async () => {
+    store(session('owner'));
+    answer = () => json(200, session('owner'));
+    const { getSupabaseClient, onSessionChange } = await load();
+    const seen: (string | null)[] = [];
+    const stop = onSessionChange(userId => seen.push(userId));
+
+    await settle(getSupabaseClient().auth.refreshSession());
+    expect(new Set(seen)).toEqual(new Set(['owner']));
+
+    answer = refused;
+    await settle(getSupabaseClient().auth.refreshSession());
+    expect(seen[seen.length - 1]).toBeNull();
+
+    const count = seen.length;
+    stop();
+    await settle(getSupabaseClient().auth.signOut({ scope: 'local' }));
+    expect(seen).toHaveLength(count);
+  });
+});
