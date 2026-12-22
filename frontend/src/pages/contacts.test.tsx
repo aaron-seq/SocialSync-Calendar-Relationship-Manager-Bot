@@ -300,7 +300,7 @@ describe('Contacts page: failures', () => {
     generateDraft.mockRejectedValue(new Error('The draft could not be saved'));
     renderPage();
     fireEvent.click(screen.getByText('Alex Kim'));
-    fireEvent.click(screen.getByRole('button', { name: 'Send Message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
     expect(await screen.findByText('The draft could not be saved')).toBeInTheDocument();
   });
 });

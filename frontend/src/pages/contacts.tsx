@@ -560,7 +560,7 @@ export function Contacts() {
                     ) : (
                       <>
                         <MessageSquare className="w-4 h-4" />
-                        Send Message
+                        Generate Draft
                       </>
                     )}
                   </button>
