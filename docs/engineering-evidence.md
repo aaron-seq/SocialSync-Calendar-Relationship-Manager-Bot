@@ -26,14 +26,17 @@ done
 
 ## Dependencies
 
+- `@electric-sql/pglite` (development only) is Postgres compiled to WebAssembly. `npm run demo` runs `database/schema.sql` in it, so the demo and its test use the real tables and row-level security without Docker or an account.
 - Vite stays on 6 and Vitest moves with its coverage provider. Vitest 4 reports only executed files by default, so the coverage config lists the application source explicitly. [Vitest 4 migration](https://v4.vitest.dev/guide/migration.html)
 - jsdom 25 depends on parse5 7, which has no fixed release for [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84). jsdom 29 allows the fixed parse5 8.1.1 and runs on the Node 22.13 that this project requires. Only tests use it.
-- Windows Application Control can block Rollup's native binary, which stops Vite and Vitest from starting. That is a policy on the machine, not a fault in the lockfile; CI on Linux is the reference.
+- Windows Application Control can block Rollup's native binary, which stops Vite and Vitest from starting. That is a policy on the machine, not a fault in the lockfile, and it can change from day to day; CI on Linux is the reference.
 - An audit result describes known advisories for the locked versions on one day. It does not show that the app is safe.
 
 ## Never verified
 
-- A real Supabase project: deployed access rules, Realtime, persistence after reload, and races between two clients ([#7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7)). CI checks the schema on plain Postgres with a small stand-in for Supabase.
+[PR #3](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/3) (July 2026) reports a manual run against a real Supabase project and real Groq output: contacts surviving a reload, one draft, and approve and reject. Nobody has repeated it, and most of that code has changed since. Never verified for the current code:
+
+- A real Supabase project: deployed access rules, Realtime, persistence after reload, and races between two clients ([#7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7)). CI checks the schema on plain Postgres with a small stand-in for Supabase, and runs the app's services against the [local demo](../frontend/demo/supabase.ts).
 - Real Groq output. Tests use mocked responses.
 - Notifications shown by an operating system, and installing the app on a phone.
 - An accessibility audit, a security audit and performance measurements.

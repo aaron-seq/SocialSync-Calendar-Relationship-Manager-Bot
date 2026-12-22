@@ -1,67 +1,142 @@
+<div align="center">
+
 # SocialSync
 
-SocialSync helps individuals keep track of contacts, relationship health, and recurring occasions, then prepare messages to review before sending.
+**An open-source personal CRM. See who you're overdue to contact, get a message drafted, and send it yourself.**
 
-## What works
+[![CI](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/actions/workflows/ci.yml/badge.svg?branch=feature/production-readiness)](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Good first issues](https://img.shields.io/github/issues/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 
-- Create, edit, search, tag, and delete contacts stored in Supabase. Deleting asks first and names what goes with the contact.
-- Log a catch-up in one tap, with undo, and see who is overdue under **Reach out today**.
-- Record events and view recurring occasions on their local calendar dates. A monthly event on the 31st uses the last day of a shorter month and returns to the 31st when possible. The timeline counts the days and shows the age someone turns when the birth year is known.
-- Generate check-in drafts from Contacts or the Dashboard using Groq, with built-in templates when Groq is unavailable.
-- Review, edit, approve, and cancel drafts in the War Room. Templates require review; editing an approved draft requires a fresh approval. After you send an approved message yourself, **Mark as sent** records it and logs the catch-up once.
-- View relationship health estimates and enable reminders on supported browsers while the app is open. Use Settings or the notification bell to grant permission.
-- Export everything as one JSON file, or delete all your data, from Settings.
+[Try the demo](#try-the-demo) · [Use it with your own data](#use-it-with-your-own-data) · [How it works](#how-it-works) · [Contribute](#contribute) · [Roadmap](ROADMAP.md) · [All docs](docs/README.md)
 
-**Current limits:** approval records queue state; this repository has no delivery worker or messaging-provider integration. Event-driven generation is available through the SDK, but no cron job invokes it. Anonymous sessions are tied to one browser; cross-device account sign-in is not implemented. If the saved sign-in is lost, so is the way back to that account's data, so export it now and then ([issue #33](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/33)). Offline, the app opens but cannot load data.
+<img src="docs/images/dashboard.webp" width="900" alt="The SocialSync home page. Eight people circle the centre of the Orbit view. Beside it, a list called Reach out today shows Aiko Tanaka overdue by 21 days, Daniel Okafor by 9 days and Maya Fernandes by 4 days.">
 
-## Local setup
+</div>
 
-Use Node.js 22.13 or later on the Node 22 line, npm 10 or later, Git, and a Supabase project. CI uses Node.js 22.
+## Try the demo
+
+You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22.13 or later in the Node 22 line. You don't need an account or an API key.
 
 ```sh
-git clone https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot.git
-cd SocialSync-Calendar-Relationship-Manager-Bot/frontend
+git clone https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot.git socialsync
+cd socialsync/frontend
 npm ci
+npm run demo
 ```
 
-1. Run [database/schema.sql](database/schema.sql) once against a **new** Supabase project. It creates tables, RLS policies, and Realtime publication entries; it is not a repeatable migration script. Projects created from an earlier `schema.sql` also need the files in [database/migrations](database/migrations), run in order.
-2. Enable **Anonymous sign-ins** in Supabase Authentication. Each browser receives its own user ID for RLS.
-3. Copy [frontend/.env.example](frontend/.env.example) to `frontend/.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project's public client credentials. Never use a service-role key.
-4. Optionally set `VITE_GROQ_API_KEY` for personal local use. [Vite exposes `VITE_` values in browser bundles](https://vite.dev/guide/env-and-mode#env-variables); server-side key handling is required before public deployment ([issue #5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5)).
+Your browser opens `http://localhost:3100` with eight made-up people, their upcoming events and three drafts. Things to try:
 
-```sh
-npm run dev
+1. On **Orbit**, look at **Reach out today**, then log a catch-up with the check mark beside a name.
+2. In **War Room**, edit a draft, approve it, and choose **Mark as sent**.
+3. In **Contacts**, open that person. The message is in their recent contact.
+
+The demo keeps its data in memory on your computer, so stopping it (Ctrl+C) resets everything. Only the fonts are loaded from the internet, from Google Fonts.
+
+<img src="docs/images/review-flow.webp" width="800" alt="A draft congratulating Tom Becker is edited, approved and marked as sent. Tom's contact page then lists the message under recent contact.">
+
+<details>
+<summary><b>More pictures: War Room and Contacts</b></summary>
+
+<img src="docs/images/review.webp" width="800" alt="War Room, with a draft for Tom Becker, the reason for its wording, and buttons to approve, edit or cancel it.">
+
+<img src="docs/images/contacts.webp" width="800" alt="The contact list sorted by who is most overdue, with Daniel Okafor's details, health score and recent contact beside it.">
+</details>
+
+## What it does
+
+- **Shows who to contact.** Closer people come up more often. The Orbit view and **Reach out today** show who is overdue.
+- **Remembers dates.** Birthdays, anniversaries and one-off events, with the age someone turns when you know the birth year.
+- **Drafts messages.** From [Groq](https://groq.com/) if you add a key, or from built-in templates if you don't. Drafts wait for your review unless you set a contact or event to approve them automatically.
+- **Never sends anything.** You copy the message, send it yourself, and mark it as sent. That logs the contact for you.
+- **Keeps your data yours.** It lives in your own Supabase project. Export it as one JSON file, or delete all of it, from Settings.
+
+> [!IMPORTANT]
+> This is an early version with no hosted app. Your account is tied to one browser: if you clear its data, you can't get back in ([#33](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/33)). Export now and then. Reminders appear only while the app is open.
+
+## Use it with your own data
+
+The app stores your data in a [Supabase](https://supabase.com/) project that you own. Do the demo's `git clone` and `npm ci` first. The links below open the right page and ask which project you mean.
+
+1. Create a **new** project at [supabase.com/dashboard](https://supabase.com/dashboard).
+2. Open the [SQL editor](https://supabase.com/dashboard/project/_/sql/new), paste in all of [`database/schema.sql`](database/schema.sql), and select **Run**. Do this once: the file creates everything and can't be run twice.
+3. Open the [sign-in providers](https://supabase.com/dashboard/project/_/auth/providers) and turn on **anonymous sign-ins**.
+4. In `frontend/`, copy `.env.example` to `.env`. Fill in the project URL and the publishable key (`sb_publishable_…`) from your project's **Connect** dialog. An older `anon` key works too.
+5. In `frontend/`, run `npm run dev`. Your browser opens `http://localhost:3000`.
+
+You should see an empty Orbit page that says **No contacts yet**. If not, see [Troubleshooting](#troubleshooting).
+
+> [!WARNING]
+> Never put a secret key (`sb_secret_…` or `service_role`) in `.env`. Everything in that file that starts with `VITE_` ends up in the browser, where anyone who can open your site can read it. That includes the optional `VITE_GROQ_API_KEY`, so use it only on your own computer until [#5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5) is done.
+
+A project made from an earlier `schema.sql` needs the files in [`database/migrations`](database/migrations), in order.
+
+## How it works
+
+A React app in the browser talks straight to Supabase. There is no server of our own: the database decides which rows you can see.
+
+```mermaid
+flowchart LR
+    UI["Pages and components<br/>src/pages, src/components"] --> Bloc["State hooks<br/>src/bloc"]
+    Bloc --> Services["Services<br/>src/services"]
+    Services --> DB[("Supabase<br/>Postgres, row-level security")]
+    Services -. "optional" .-> Groq["Groq<br/>message drafts"]
+    DB -. "live updates" .-> Bloc
 ```
 
-Open the URL printed by Vite (default `http://localhost:3000`). Without Supabase credentials the app displays **Connect your database**. A configured app signs in anonymously before loading contacts. These live service steps have not been verified against a real project; see [what was never verified](docs/engineering-evidence.md#never-verified).
-
-## Try the review workflow
-
-Create a contact, select **Generate Draft** from Contacts or use the Dashboard, then open **War Room**. Review the message and its rationale. **Approve** moves it to **Approved**; **Edit** returns it to review, and **Cancel draft** removes it from the pending queue. If a save fails, the editor preserves the text so you can retry. Approval does not send a message.
-
-The SDK's optional `eventId` applies event overrides, contact policy, and significance in that order. Templates always require review. See [automation policy](docs/automation_policy.md) for the exact rules.
-
-## Checks
-
-Run from `frontend/`:
-
-```sh
-npm run lint
-npm run typecheck
-npm run test:coverage
-npm run build
+```
+database/       Schema, migrations and the row-level security test
+docs/           Decisions, limits, threat model and product research
+frontend/
+├── demo/       The local stand-in for Supabase behind npm run demo
+├── docs/       Architecture and API reference
+└── src/        The app
 ```
 
-To check the schema's row-level security on a throwaway local Postgres 15+ cluster, run `bash database/tests/rls-smoke.sh` from the repository root as a non-root user.
+Built with React 19, TypeScript, Vite, Tailwind CSS and Supabase. More in the [architecture guide](frontend/docs/architecture.md).
 
-Tests use jsdom and mocked external services. Verify live Supabase row-level security, Realtime, and provider behavior separately. CI publishes the coverage report as a GitHub Actions artifact. [Live validation](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7)
+## Contribute
 
-## Reference
+The demo is enough to work on most of the app, so you can start without a Supabase project. Pick a [good first issue](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and read [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems [privately](SECURITY.md).
 
-- [Architecture](frontend/docs/architecture.md) · [SDK API](frontend/docs/api-reference.md)
-- [Roadmap](ROADMAP.md) · [Delivery checkpoint](docs/product/PROJECT-STATUS.md)
-- [Engineering decisions and validation limits](docs/engineering-evidence.md) · [Trust boundaries](docs/security/THREAT-MODEL.md)
-- [Product brief](docs/product/PRODUCT.md) · [Landscape research](docs/product/GAP-AUDIT.md)
-- [Contributing](CONTRIBUTING.md) · [Open issues](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues)
+## Compared with similar projects
 
-MIT licensed; see [LICENSE](LICENSE).
+Taken from each project's README on 23 December 2026. All four are open source and can be self-hosted.
+
+| | SocialSync | [Meerkat CRM](https://github.com/meerkatcrm/meerkat-crm) | [Monica](https://github.com/monicahq/monica) | [PingCRM](https://github.com/sneg55/pingcrm) |
+| --- | --- | --- | --- | --- |
+| Choose it for | A short list of who to contact, with drafts to review | An address book synced with your phone | A detailed record of the people in your life | Networking across email and chat apps |
+| Message drafts | Yes, never sent for you | Not mentioned | No built-in AI | Yes, never sent for you |
+| Reminders when the app is closed | No, [planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/34) | Email | Email and other channels | Not mentioned |
+| Bringing contacts in | By hand, [import planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/32) | CSV, vCard, CardDAV, Monica | JSON API | Gmail, Telegram, X, WhatsApp, LinkedIn |
+| License | MIT | MIT | AGPL-3.0 | AGPL-3.0 |
+
+## Troubleshooting
+
+<details>
+<summary><b>The app says "Connect your database"</b></summary>
+
+`frontend/.env` is missing or one of its two Supabase values is empty. Fill both in and restart `npm run dev`. To look around without a project, run `npm run demo` instead.
+</details>
+
+<details>
+<summary><b>The app says "Could not sign in"</b></summary>
+
+If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwise check that the project URL is right and that the project isn't paused in the Supabase dashboard.
+</details>
+
+<details>
+<summary><b>"Port 3100 is already in use"</b></summary>
+
+The demo is already running in another terminal. Use that one, or stop it with Ctrl+C.
+</details>
+
+<details>
+<summary><b>On Windows: "An Application Control policy has blocked this file"</b></summary>
+
+Windows refused the native part of Rollup, a build tool. It's a setting on that computer, not a fault in the project, and it can come and go. Ask whoever manages the computer to allow it, or use another machine. Don't turn the protection off for this.
+</details>
+
+## License
+
+[MIT](LICENSE)
