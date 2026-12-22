@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type WorkerEvent = {
   request?: Request;
+  data?: { json: () => unknown; text: () => string } | null;
   respondWith?: (p: Promise<unknown>) => void;
   waitUntil?: (p: Promise<unknown>) => void;
 };
@@ -156,5 +159,50 @@ describe('service worker caching', () => {
     expect(caches.delete).toHaveBeenCalledWith('socialsync-v2');
     expect(caches.delete).not.toHaveBeenCalledWith('socialsync-v3');
     expect(self.clients.claim).toHaveBeenCalled();
+  });
+});
+
+describe('service worker push', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function push(payload: string) {
+    const { listeners, self } = await loadWorker();
+    const waitUntil = vi.fn();
+    listeners.push({ data: { json: () => JSON.parse(payload), text: () => payload }, waitUntil });
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    const [title, options] = self.registration.showNotification.mock.calls[0];
+    return { title, ...options };
+  }
+
+  it('shows the title, body and same-origin icon of a JSON payload', async () => {
+    const shown = await push(JSON.stringify({ title: 'Birthday', body: 'Ada, today', icon: '/icon-512.png' }));
+    expect(shown).toMatchObject({ title: 'Birthday', body: 'Ada, today', icon: '/icon-512.png' });
+  });
+
+  it('uses a badge file that exists', async () => {
+    const { badge } = await push('{}');
+    expect(existsSync(path.resolve(__dirname, '../../../public', `.${badge}`))).toBe(true);
+  });
+
+  it('shows a non-JSON payload as the body', async () => {
+    expect(await push('hello')).toMatchObject({ title: 'SocialSync', body: 'hello', icon: '/icon-192.png' });
+  });
+
+  it.each([['null', ''], ['"hi"', 'hi'], ['42', '42'], ['{}', undefined]])(
+    'does not throw on the JSON payload %s', async (payload, body) => {
+      expect(await push(payload)).toMatchObject({ title: 'SocialSync', body });
+    });
+
+  it.each([
+    'https://evil.example/x.png', '//evil.example/x.png', '/\\evil.example/x.png', '/\t/evil.example/x.png',
+    'data:image/png;base64,AA', 'x.png', 7,
+  ])('replaces the icon %j, which is not a same-origin path', async (icon) => {
+    expect((await push(JSON.stringify({ title: 'Hi', icon }))).icon).toBe('/icon-192.png');
+  });
+
+  it('ignores a push without data', async () => {
+    const { listeners, self } = await loadWorker();
+    listeners.push({ data: null });
+    expect(self.registration.showNotification).not.toHaveBeenCalled();
   });
 });

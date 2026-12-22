@@ -70,11 +70,21 @@ self.addEventListener('activate', (event) => {
 // Handle Push Notifications
 self.addEventListener('push', function(event) {
   if (event.data) {
-    const data = event.data.json();
+    let data;
+    try {
+      data = event.data.json();
+    } catch {
+      data = event.data.text();
+    }
+    // Plain text, or JSON that is only a string, number or null.
+    if (data === null || typeof data !== 'object') data = { body: String(data ?? '') };
+
     const options = {
       body: data.body,
-      icon: data.icon || '/icon-192.png',
-      badge: '/badge.png',
+      // Same-origin paths only. "//host" and "/\host" name another host, and
+      // URL parsing drops tabs and newlines, so "/<tab>/host" does too.
+      icon: /^\/(?![/\\])[^\t\r\n]*$/.test(data.icon) ? data.icon : '/icon-192.png',
+      badge: '/icon-192.png',
       vibrate: [100, 50, 100],
       data: {
         dateOfArrival: Date.now(),
@@ -82,7 +92,7 @@ self.addEventListener('push', function(event) {
       }
     };
     event.waitUntil(
-      self.registration.showNotification(data.title, options)
+      self.registration.showNotification(data.title || 'SocialSync', options)
     );
   }
 });
