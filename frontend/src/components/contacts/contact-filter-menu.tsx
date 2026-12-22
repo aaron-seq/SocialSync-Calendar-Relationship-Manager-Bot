@@ -107,7 +107,11 @@ export function ContactFilterMenu({ filters, onChange, tags }: ContactFilterMenu
             <button
               type="button"
               className="w-full text-sm text-neon-violet hover:underline"
-              onClick={() => onChange(DEFAULT_CONTACT_FILTERS)}
+              onClick={() => {
+                onChange(DEFAULT_CONTACT_FILTERS);
+                // This button is about to disappear; don't drop keyboard focus.
+                buttonRef.current?.focus();
+              }}
             >
               Clear filters
             </button>

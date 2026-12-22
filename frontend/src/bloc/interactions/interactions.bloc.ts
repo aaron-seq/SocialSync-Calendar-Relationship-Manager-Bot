@@ -9,7 +9,6 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { isEqual, parseISO } from 'date-fns';
 import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
 import { logger } from '@/lib/logger';
-export { interactionTypeLabel } from '@/utils/interaction-labels';
 export { InteractionNotSyncedError };
 import type { Channel, Contact, InteractionLog, InteractionPlatform, InteractionType } from '@/types';
 
@@ -99,7 +98,8 @@ export function useInteractions(
   }, [contactId]);
 
   const fetchLogs = useCallback(async (id: string) => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    // The last error, with its Retry button, stays until the new result is in.
+    setState(prev => ({ ...prev, isLoading: true }));
     const result = await InteractionsSDK.list(id, TIMELINE_LIMIT);
     // Ignore a response for a contact that is no longer selected.
     if (contactIdRef.current !== id) return;

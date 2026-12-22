@@ -50,10 +50,11 @@ create table contacts (
     'SMS'
   )) default 'WHATSAPP',
   
-  -- Auto-Send Policy Hierarchy:
+  -- Approval policy. The names say "send", but nothing is sent: they decide
+  -- whether a draft skips review (docs/automation_policy.md).
   -- ALWAYS_REVIEW: Always require human approval
-  -- AUTO_SEND_LOW_RISK: Auto-send for LOW/MEDIUM significance events
-  -- ALWAYS_AUTO_SEND: Never require approval (trusted contacts)
+  -- AUTO_SEND_LOW_RISK: Approve drafts for LOW/MEDIUM significance events
+  -- ALWAYS_AUTO_SEND: Approve every draft (trusted contacts)
   default_auto_policy text check (default_auto_policy in (
     'ALWAYS_REVIEW', 
     'AUTO_SEND_LOW_RISK', 
@@ -124,7 +125,7 @@ create table events (
   
   -- SPECIFIC OVERRIDE: Does this event need review?
   -- FORCE_REVIEW: Always require approval for this event
-  -- FORCE_AUTO: Always auto-send for this event
+  -- FORCE_AUTO: Always approve drafts for this event
   -- USE_CONTACT_DEFAULT: Inherit from contact's policy
   automation_override text check (automation_override in (
     'FORCE_REVIEW', 
@@ -391,7 +392,7 @@ create trigger update_user_preferences_updated_at
 -- One transaction: draft to SENT, one linked log, last-contact date forward.
 -- Both functions run with the caller's rights, so the policies below apply.
 create or replace function mark_draft_sent(draft_id uuid)
-returns void
+returns uuid
 language plpgsql security invoker set search_path = ''
 as $$
 declare
@@ -417,11 +418,12 @@ begin
   update public.contacts
     set last_interaction_date = greatest(last_interaction_date, now())
     where id = draft.contact_id;
+  return draft_id;
 end;
 $$;
 
 create or replace function undo_mark_draft_sent(draft_id uuid)
-returns void
+returns uuid
 language plpgsql security invoker set search_path = ''
 as $$
 declare
@@ -460,6 +462,7 @@ begin
     set previous_last_interaction_date = entry.previous_last_interaction_date
     where contact_id = entry.contact_id
       and previous_last_interaction_date = entry.interaction_date;
+  return draft_id;
 end;
 $$;
 

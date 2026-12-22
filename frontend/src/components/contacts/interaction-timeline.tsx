@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Trash2 } from 'lucide-react';
+import { LoadError } from '@/components/ui/load-error';
 import { interactionTypeLabel, platformLabel } from '@/utils/interaction-labels';
 import type { InteractionLog } from '@/types';
 
@@ -12,11 +13,12 @@ interface InteractionTimelineProps {
   logs: InteractionLog[];
   isLoading?: boolean;
   error?: string | null;
+  onRetry: () => Promise<void>;
   /** The trash buttons stay disabled until this settles. */
   onDelete: (id: string) => void | Promise<void>;
 }
 
-export function InteractionTimeline({ logs, isLoading = false, error = null, onDelete }: InteractionTimelineProps) {
+export function InteractionTimeline({ logs, isLoading = false, error = null, onRetry, onDelete }: InteractionTimelineProps) {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const handleDelete = async (id: string) => {
@@ -33,7 +35,7 @@ export function InteractionTimeline({ logs, isLoading = false, error = null, onD
       <h4 className="text-xs font-medium text-moon-dust uppercase tracking-wider">Recent contact</h4>
 
       {error ? (
-        <p role="alert" className="text-sm text-toxic-rose">{error}</p>
+        <LoadError what="recent contact" error={error} onRetry={onRetry} />
       ) : isLoading && logs.length === 0 ? (
         <p className="text-sm text-moon-dust/70">Loading…</p>
       ) : logs.length === 0 ? (

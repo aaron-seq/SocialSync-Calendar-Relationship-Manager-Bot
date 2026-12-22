@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   defaultInteractionFor,
   platformForType,
-  interactionTypeLabel,
   useInteractions,
 } from '@/bloc/interactions/interactions.bloc';
 import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
+import { interactionTypeLabel } from '@/utils/interaction-labels';
 import type { Contact, InteractionLog } from '@/types';
 
 vi.mock('@/services/interactionsSDK', async importOriginal => ({

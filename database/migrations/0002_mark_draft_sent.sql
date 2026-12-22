@@ -37,7 +37,7 @@ alter policy "Users can manage own message queue" on message_queue
   );
 
 create or replace function mark_draft_sent(draft_id uuid)
-returns void
+returns uuid
 language plpgsql security invoker set search_path = ''
 as $$
 declare
@@ -63,11 +63,12 @@ begin
   update public.contacts
     set last_interaction_date = greatest(last_interaction_date, now())
     where id = draft.contact_id;
+  return draft_id;
 end;
 $$;
 
 create or replace function undo_mark_draft_sent(draft_id uuid)
-returns void
+returns uuid
 language plpgsql security invoker set search_path = ''
 as $$
 declare
@@ -106,6 +107,7 @@ begin
     set previous_last_interaction_date = entry.previous_last_interaction_date
     where contact_id = entry.contact_id
       and previous_last_interaction_date = entry.interaction_date;
+  return draft_id;
 end;
 $$;
 

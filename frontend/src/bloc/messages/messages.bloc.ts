@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { MessagesSDK } from '@/services/messagesSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useReloadTogether } from '@/hooks/useReloadTogether';
 import type { DraftWithContext, MessageStatus } from '@/types';
 
 // =============================================================================
@@ -40,11 +41,16 @@ export function useMessages() {
     error: null,
   });
 
+  // As in the contacts bloc: after the first load a refetch keeps the page on screen
+  // (with its Undo toast), even when the queue is empty.
+  const hasLoadedRef = useRef(false);
+
   const fetchDrafts = useCallback(async () => {
     // The last error stays until the new result is in.
-    setState(prev => ({ ...prev, isLoading: true }));
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
     
     const result = await MessagesSDK.getPendingDrafts();
+    hasLoadedRef.current = true;
 
     if (result.success) {
       setState({
@@ -65,6 +71,8 @@ export function useMessages() {
       logger.error('Failed to load drafts', { error: result.error });
     }
   }, []);
+
+  useReloadTogether('drafts', state.error !== null, fetchDrafts);
 
   // Subscribe to real-time changes
   useRealtime({

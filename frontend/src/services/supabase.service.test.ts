@@ -7,7 +7,7 @@ const ANON_KEY = 'anon-key';
 let project = 0;
 let storageKey = '';
 /** Answers a request to the auth server. Replaced per test. */
-let answer: (path: string) => Promise<Response> | Response;
+let answer: (path: string, signal?: AbortSignal | null) => Promise<Response> | Response;
 let requests: string[] = [];
 
 /** auth-js reads the error `code` only when the version header is there, as the real server sends it. */
@@ -47,6 +47,23 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
   return promise;
 }
 
+/**
+ * Web Locks, which jsdom lacks: one holder at a time, in every tab. Only for
+ * the app's own lock; the library's requests run at once, as without locks.
+ */
+function stubLocks() {
+  let queue: Promise<unknown> = Promise.resolve();
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: {
+    request: (name: string, ...args: unknown[]) => {
+      const run = args[args.length - 1] as (lock: { name: string }) => unknown;
+      if (!name.startsWith('socialsync:')) return Promise.resolve(run({ name }));
+      const result = queue.then(() => run({ name }));
+      queue = result.catch(() => {});
+      return result;
+    },
+  } }));
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00Z') });
   localStorage.clear();
@@ -58,10 +75,10 @@ beforeEach(() => {
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', ANON_KEY);
   requests = [];
   answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : json(404, {}));
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input));
     requests.push(pathname);
-    return answer(pathname);
+    return answer(pathname, init?.signal);
   }));
   for (const method of ['error', 'warn', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
 });
@@ -96,6 +113,7 @@ describe('ensureSession', () => {
     ['the server answers 500', () => json(500, { code: 'unexpected_failure', message: 'Database error' })],
     ['the server is rate limiting', () => json(429, { code: 'over_request_rate_limit', message: 'Too many requests' })],
     ['the gateway refuses the API key', () => json(401, { message: 'Invalid API key' })],
+    ['the answer is JSON without a session', () => json(200, {})],
     ['a proxy answers with an HTML page', () => new Response('<html>', { status: 400, headers: { 'Content-Type': 'text/html' } })],
   ])('keeps the account when the refresh fails because %s', async (_reason, refresh) => {
     store(session('owner', -60));
@@ -139,6 +157,49 @@ describe('ensureSession', () => {
     // Only the explicit choice creates a new account.
     expect(await settle(service.ensureSession({ startFresh: true }))).toEqual({ success: true, data: 'new-user' });
     expect(signUps()).toBe(1);
+  });
+
+  /** An answer that takes a while, unless the request is given up first. */
+  const after = (ms: number, response: () => Response, signal?: AbortSignal | null) =>
+    new Promise<Response>((resolve, reject) => {
+      setTimeout(() => resolve(response()), ms);
+      signal?.addEventListener('abort', () => reject(signal.reason));
+    });
+
+  it('gives two tabs opened on a slow first run the same account', async () => {
+    stubLocks();
+    let created = 0;
+    answer = (_path, signal) => {
+      created += 1;
+      const id = `account-${created}`;
+      return after(created === 1 ? 20_000 : 300, () => json(200, session(id)), signal);
+    };
+    const tabA = (await load()).ensureSession();
+    await vi.advanceTimersByTimeAsync(5000);
+    const tabB = (await load()).ensureSession();
+    expect(await settle(Promise.all([tabA, tabB]))).toEqual([
+      { success: true, data: 'account-1' }, { success: true, data: 'account-1' },
+    ]);
+    expect(signUps()).toBe(1);
+    expect(storedUser()).toBe('account-1');
+  });
+
+  it('signs up once when it is called twice at the same time', async () => {
+    stubLocks();
+    const { ensureSession } = await load();
+    await settle(Promise.all([ensureSession(), ensureSession()]));
+    expect(signUps()).toBe(1);
+  });
+
+  it('gives up on a sign-up that never answers, and lets a retry through', async () => {
+    answer = (_path, signal) => after(120_000, () => json(200, session('late')), signal);
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession())).toMatchObject({ success: false, error: { code: 'AUTH_ERROR' } });
+
+    answer = () => json(200, session('new-user'));
+    expect(await settle(ensureSession())).toEqual({ success: true, data: 'new-user' });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(storedUser()).toBe('new-user');
   });
 
   it("ignores another project's session on the same origin", async () => {

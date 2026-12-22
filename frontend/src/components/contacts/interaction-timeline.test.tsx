@@ -14,7 +14,7 @@ const logs: InteractionLog[] = [
 
 describe('InteractionTimeline', () => {
   it('lists entries newest first with type, channel, date and note', () => {
-    render(<InteractionTimeline logs={logs} onDelete={vi.fn()} />);
+    render(<InteractionTimeline logs={logs} onRetry={vi.fn()} onDelete={vi.fn()} />);
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(within(items[0]).getByText('Call')).toBeInTheDocument();
@@ -26,21 +26,24 @@ describe('InteractionTimeline', () => {
 
   it('deletes one entry', () => {
     const onDelete = vi.fn();
-    render(<InteractionTimeline logs={logs} onDelete={onDelete} />);
+    render(<InteractionTimeline logs={logs} onRetry={vi.fn()} onDelete={onDelete} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' }));
     expect(onDelete).toHaveBeenCalledWith('l2');
   });
 
   it('shows an empty state', () => {
-    render(<InteractionTimeline logs={[]} onDelete={vi.fn()} />);
+    render(<InteractionTimeline logs={[]} onRetry={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByText('No contact logged yet')).toBeInTheDocument();
   });
 
-  it('shows loading and error states', () => {
-    const { rerender } = render(<InteractionTimeline logs={[]} isLoading onDelete={vi.fn()} />);
+  it('shows loading and error states', async () => {
+    const { rerender } = render(<InteractionTimeline logs={[]} isLoading onRetry={vi.fn()} onDelete={vi.fn()} />);
     expect(screen.getByText('Loading…')).toBeInTheDocument();
-    rerender(<InteractionTimeline logs={[]} error="offline" onDelete={vi.fn()} />);
+    const onRetry = vi.fn().mockResolvedValue(undefined);
+    rerender(<InteractionTimeline logs={[]} error="offline" onRetry={onRetry} onDelete={vi.fn()} />);
     expect(screen.getByRole('alert')).toHaveTextContent('offline');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 });
 
@@ -48,7 +51,7 @@ describe('InteractionTimeline while deleting', () => {
   it('disables the trash buttons until the delete settles, so a second click does nothing', async () => {
     let finish!: () => void;
     const onDelete = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-    render(<InteractionTimeline logs={logs} onDelete={onDelete} />);
+    render(<InteractionTimeline logs={logs} onRetry={vi.fn()} onDelete={onDelete} />);
     const trash = screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' });
     fireEvent.click(trash);
     expect(trash).toBeDisabled();

@@ -6,7 +6,7 @@ import { Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { EventType } from '@/types';
 
-export interface EventFilters {
+interface EventFilters {
   eventType: EventType | 'ALL';
   highOnly: boolean;
 }

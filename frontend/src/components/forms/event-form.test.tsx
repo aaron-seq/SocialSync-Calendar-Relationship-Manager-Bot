@@ -35,6 +35,17 @@ function fillAndSubmit() {
 }
 
 describe('EventForm submit', () => {
+  it('opens clean after a failed save was closed', async () => {
+    const props = { onClose: vi.fn(), onSubmit: vi.fn().mockRejectedValue(new Error('Network down')), contacts: [contact] };
+    const { rerender } = render(<EventForm isOpen {...props} />);
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    rerender(<EventForm isOpen={false} {...props} />);
+    rerender(<EventForm isOpen {...props} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Event Date/)).toHaveValue('');
+  });
+
   it('stays open while the save is pending and closes once it succeeds', async () => {
     const save = deferred();
     const onClose = vi.fn();

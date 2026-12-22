@@ -36,10 +36,11 @@ export function DashboardLayout() {
   }
 
   const loadFailed = Boolean(contactsError || draftsError)
+  const isLoading = contactsLoading || draftsLoading
   let summary = 'Everything looks healthy today'
   if (loadFailed) summary = 'Could not load your latest data.'
   else if (attentionCount > 0) summary = `${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention today`
-  else if (contactsLoading || draftsLoading) summary = 'Loading…'
+  else if (isLoading) summary = 'Loading…'
 
   return (
     <div className="flex min-h-screen relative overflow-hidden bg-void-black">
@@ -62,6 +63,7 @@ export function DashboardLayout() {
             <NavLink
               key={item.path}
               to={item.path}
+              aria-label={item.label}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-300
                 ${isActive 
@@ -80,6 +82,7 @@ export function DashboardLayout() {
         <div className="border-t border-white/5 pt-4 mt-4">
           <NavLink
             to="/settings"
+            aria-label="Settings"
             className="flex items-center gap-3 px-3 py-3 rounded-xl text-moon-dust hover:text-starlight hover:bg-white/5 transition-all duration-300"
           >
             <Settings className="w-5 h-5" />
@@ -111,6 +114,7 @@ export function DashboardLayout() {
               criticalContacts={criticalContacts}
               pendingDrafts={pendingDrafts}
               loadFailed={loadFailed}
+              isLoading={isLoading}
             />
 
             {/* Avatar */}

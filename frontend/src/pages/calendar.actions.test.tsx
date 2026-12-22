@@ -92,6 +92,13 @@ it('keeps the contacts error up until the retry has an answer', async () => {
   expect(screen.getByRole('button', { name: 'Add Event' })).toBeEnabled();
 });
 
+it('offers no action that does nothing', async () => {
+  render(<Calendar />);
+  fireEvent.click((await screen.findAllByText('Alice anniversary'))[0]);
+  expect(screen.getByRole('heading', { name: 'Event Details' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Generate Draft' })).not.toBeInTheDocument();
+});
+
 describe('Calendar delete', () => {
   it('says a recurring delete removes every occurrence before deleting', async () => {
     await openDeleteConfirm();
@@ -138,6 +145,24 @@ describe('Calendar delete', () => {
     expect(await screen.findByText('No events yet')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Event Details' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
+  });
+
+  it('says a one-time delete removes only that event', async () => {
+    eventRows = [{ ...yearly, recurrence_rule: 'ONCE', event_date: '2026-08-10' }];
+    await openDeleteConfirm();
+
+    expect(screen.getByText(/^Deletes this event\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete event' })).toBeInTheDocument();
+    expect(screen.queryByText(/every occurrence/i)).not.toBeInTheDocument();
+  });
+
+  it('sends one delete when the button is clicked twice', async () => {
+    await openDeleteConfirm();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all occurrences' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deleting...' }));
+
+    expect(await screen.findByText('Event deleted')).toBeInTheDocument();
+    expect(requests.filter(r => r.method === 'DELETE')).toHaveLength(1);
   });
 
   it('says drafts written for the event are kept', async () => {

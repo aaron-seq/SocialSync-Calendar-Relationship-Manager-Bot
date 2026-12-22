@@ -136,7 +136,15 @@ function SignInProblem({ error, connect }: { error: ApiError; connect: (startFre
           {error.message}
         </pre>
         <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={() => connect()} className="btn-neon-solid text-sm">Retry</button>
+          <button
+            type="button"
+            // After a failed start (a lock another tab held) auth-js can stay
+            // stuck until the page loads again.
+            onClick={() => (error.code === 'AUTH_ERROR' ? window.location.reload() : connect())}
+            className="btn-neon-solid text-sm"
+          >
+            Retry
+          </button>
           {lost && (
             <button type="button" onClick={() => connect(true)} className="btn-neon text-sm">Start fresh</button>
           )}

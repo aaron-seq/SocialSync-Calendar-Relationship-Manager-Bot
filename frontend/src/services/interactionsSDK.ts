@@ -36,7 +36,7 @@ interface LogInteractionInput {
   interactionDate?: Date | string;
 }
 
-/** A saved log, plus what log() needs to undo it. */
+/** A saved log, plus what remove() needs to undo it. */
 interface LoggedInteraction extends InteractionLog {
   /**
    * The contact's last_interaction_date just before this log was applied
@@ -67,6 +67,11 @@ interface InteractionLogRow {
   sentiment_score?: number | null;
   emotional_tone?: string | null;
   interaction_date: string;
+  /**
+   * Set by "Mark as sent": the last-contact date the log replaced. The column
+   * is missing until migration 0002 has run.
+   */
+  previous_last_interaction_date?: string | null;
   created_at: string;
 }
 
@@ -147,7 +152,13 @@ export class InteractionsSDK {
           try {
             await this.advanceLastInteraction(input.contactId);
           } catch (syncError) {
-            // Keep the log and the contact consistent: drop the log we just added.
+            // Keep the log and the contact consistent. The update may have gone
+            // through with only its answer lost, so put the date back...
+            if (log.previousLastInteractionDate !== undefined) {
+              await this.replaceLastInteraction(input.contactId, log.interactionDate, log.previousLastInteractionDate)
+                .catch((err: Error) => telemetry.trackError(err, 'InteractionsSDK.log.restoreDate'));
+            }
+            // ...and drop the log we just added.
             const { error: rollbackError } = await this.client.from('interaction_logs').delete().eq('id', log.id);
             if (rollbackError) {
               // The log is still there. Say so, so nobody logs the same contact twice.
@@ -182,6 +193,8 @@ export class InteractionsSDK {
         if (!log) throw new Error('Interaction not found');
         const { contact_id: contactId, interaction_type: type, interaction_date: removedDate } = log;
 
+        /** The date this log replaced, as far as anyone recorded it. */
+        const replaced = options.restoreTo !== undefined ? options.restoreTo : log.previous_last_interaction_date ?? null;
         let before: string | null = null;
         let after: string | null = null;
         if (type !== NOTE) {
@@ -192,7 +205,18 @@ export class InteractionsSDK {
           if (current === null || !isAfter(parseISO(current), parseISO(removedDate))) {
             const fromThisLog = current !== null && isEqual(parseISO(current), parseISO(removedDate));
             const newest = await this.newestTouchpoint(contactId, id);
-            after = later(fromThisLog ? options.restoreTo ?? null : current, newest);
+            after = later(fromThisLog ? replaced : current, newest);
+          }
+          // A later mark may have saved this log's date; hand it the older one, as
+          // undo_mark_draft_sent does. Safe if the delete then fails: this log
+          // still counts as a touchpoint.
+          if (log.previous_last_interaction_date !== undefined) {
+            const { error } = await this.client
+              .from('interaction_logs')
+              .update({ previous_last_interaction_date: replaced })
+              .eq('contact_id', contactId)
+              .eq('previous_last_interaction_date', removedDate);
+            if (error) throw error;
           }
         }
         if (after !== before) await this.replaceLastInteraction(contactId, before, after);
@@ -220,13 +244,11 @@ export class InteractionsSDK {
 
   // --- internals ---
 
-  /** The parts of one log that removing it needs, or null when it does not exist. */
-  private static async readLog(
-    id: string
-  ): Promise<Pick<InteractionLogRow, 'contact_id' | 'interaction_type' | 'interaction_date'> | null> {
+  /** One log, or null when it does not exist. */
+  private static async readLog(id: string): Promise<InteractionLogRow | null> {
     const { data, error } = await this.client
       .from('interaction_logs')
-      .select('contact_id, interaction_type, interaction_date')
+      .select('*')
       .eq('id', id)
       .maybeSingle();
     if (error) throw error;

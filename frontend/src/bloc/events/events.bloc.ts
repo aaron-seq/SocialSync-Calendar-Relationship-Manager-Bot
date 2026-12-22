@@ -121,6 +121,8 @@ export function useEvents() {
    */
   const deleteEvent = useCallback(async (seriesId: string) => {
     const result = await EventsSDK.deleteEvent(seriesId);
+    // As in the contacts bloc: drop it now, because the refetch can fail.
+    if (result.success) setState(prev => ({ ...prev, events: prev.events.filter(e => e.seriesId !== seriesId) }));
     fetchEvents();
     if (!result.success) throw result.error;
     return true;

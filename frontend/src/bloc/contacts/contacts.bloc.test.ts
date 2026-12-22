@@ -71,16 +71,15 @@ it('keeps the list and reports the error when a background refetch fails', async
   expect(result.current.contacts).toHaveLength(1);
 });
 
-it('shows loading, not an empty list, while retrying a failed first load', async () => {
-  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: false, data: null, error: new Error('down') });
+// Pages replace themselves with a loading message, which would close an open form.
+it('keeps the error, not a loading state, while a failed first load is retried', async () => {
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') });
   const { result } = renderHook(() => useContacts());
-  await waitFor(() => expect(result.current.error).toBe('down'));
+  await waitFor(() => expect(result.current).toMatchObject({ error: 'offline', isLoading: false }));
 
-  vi.mocked(ContactsSDK.getContacts).mockReturnValue(new Promise(() => {}));
+  vi.mocked(ContactsSDK.getContacts).mockReturnValueOnce(new Promise(() => {}));
   act(() => { void result.current.refetch(); });
-  expect(result.current.isLoading).toBe(true);
-  // The error stays until the result is in, so no page falls back to its empty state.
-  expect(result.current.error).toBe('down');
+  expect(result.current).toMatchObject({ error: 'offline', isLoading: false });
 });
 
 it('drops a deleted contact from the list even when the refresh after it fails', async () => {

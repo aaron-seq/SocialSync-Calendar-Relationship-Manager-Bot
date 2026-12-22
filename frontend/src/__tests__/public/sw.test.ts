@@ -17,7 +17,12 @@ const cachedCopies: Record<string, string> = { '/': 'cached-shell', '/assets/app
 
 async function loadWorker() {
   const listeners: Record<string, Listener> = {};
-  const cache = { put: vi.fn(), addAll: vi.fn().mockResolvedValue(undefined) };
+  const cache = {
+    put: vi.fn(),
+    addAll: vi.fn().mockResolvedValue(undefined),
+    match: vi.fn(async () => new Response(
+      '<script src="/assets/index-a1.js"></script><link href="/assets/index-b2.css"><link href="https://fonts.example/assets/x.css">')),
+  };
   const caches = {
     open: vi.fn().mockResolvedValue(cache),
     match: vi.fn(async (key: Request | string) =>
@@ -147,6 +152,8 @@ describe('service worker caching', () => {
     listeners.install({ waitUntil: (p) => { pending = p; } });
     await pending;
     expect(cache.addAll).toHaveBeenCalledWith(['/', '/index.html', '/manifest.json']);
+    // The first visit loads these before the worker is in control.
+    expect(cache.addAll).toHaveBeenLastCalledWith(['/assets/index-a1.js', '/assets/index-b2.css']);
     expect(self.skipWaiting).toHaveBeenCalled();
   });
 

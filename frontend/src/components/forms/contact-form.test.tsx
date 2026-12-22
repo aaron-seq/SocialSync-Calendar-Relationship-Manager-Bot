@@ -17,6 +17,35 @@ function fillAndSubmit() {
 }
 
 describe('ContactForm submit', () => {
+  it('moves focus to the first field that needs fixing', () => {
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Contact' }));
+    expect(screen.getByLabelText(/^Full Name/)).toHaveFocus();
+    expect(screen.getByText('Full name is required')).toBeInTheDocument();
+  });
+
+  it("does not write the contact's name to the console", async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={vi.fn().mockResolvedValue(undefined)} />);
+    fillAndSubmit();
+    await act(async () => {});
+    expect(JSON.stringify([...info.mock.calls, ...log.mock.calls])).not.toContain('Jamie');
+    info.mockRestore();
+    log.mockRestore();
+  });
+
+  it('opens clean after a failed save was closed', async () => {
+    const props = { onClose: vi.fn(), onSubmit: vi.fn().mockRejectedValue(new Error('Network down')) };
+    const { rerender } = render(<ContactForm isOpen {...props} />);
+    fillAndSubmit();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    rerender(<ContactForm isOpen={false} {...props} />);
+    rerender(<ContactForm isOpen {...props} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^Full Name/)).toHaveValue('');
+  });
+
   it('stays open while the save is pending and closes once it succeeds', async () => {
     const save = deferred();
     const onClose = vi.fn();

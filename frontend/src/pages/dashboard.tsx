@@ -47,7 +47,7 @@ export function Dashboard() {
   const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts();
   const interactions = useInteractions(null, { onChange: refetchContacts });
   const { events, isLoading: eventsLoading, error: eventsError, refetch: refetchEvents } = useEvents();
-  const { drafts, isGenerating, error: draftsError, refetch: refetchDrafts, generateDraft } = useDrafts();
+  const { drafts, isLoading: draftsLoading, isGenerating, error: draftsError, refetch: refetchDrafts, generateDraft } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
   
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
@@ -220,8 +220,8 @@ export function Dashboard() {
         <StatCard
           icon={MessageSquare}
           label="Pending Review"
-          value={draftsError ? '–' : pendingMessages}
-          trend={draftsError ? 'Could not load' : pendingMessages > 0 ? `${pendingMessages} drafts ready` : 'No pending drafts'}
+          value={draftsError ? '–' : draftsLoading ? '…' : pendingMessages}
+          trend={draftsError ? 'Could not load' : draftsLoading ? 'Loading…' : pendingMessages > 0 ? `${pendingMessages} drafts ready` : 'No pending drafts'}
           color="amber"
           onClick={() => navigate('/review')}
         />

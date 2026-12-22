@@ -39,17 +39,18 @@ export function Calendar() {
   
   const isLoading = eventsLoading || contactsLoading;
 
-  // A refetch can drop the selected event (deleted elsewhere, or a delete that
-  // found no row). Close its details and any pending delete confirmation.
-  if (selectedEvent && !eventsLoading && !events.some(e => e.id === selectedEvent.id)) {
-    setSelectedEvent(null);
-    setConfirmDeleteId(null);
-  }
-
   const visibleEvents = events.filter(e =>
     (filters.eventType === 'ALL' || e.eventType === filters.eventType) &&
     (!filters.highOnly || e.significanceLevel === 'HIGH')
   );
+
+  // The selected event can leave the list (deleted elsewhere, a delete that
+  // found no row, or the filter). Close its details and any pending delete
+  // confirmation.
+  if (selectedEvent && !eventsLoading && !visibleEvents.some(e => e.id === selectedEvent.id)) {
+    setSelectedEvent(null);
+    setConfirmDeleteId(null);
+  }
 
   // Nothing is known about events, which is not the same as having none.
   const eventsFailed = Boolean(eventsError) && events.length === 0;
@@ -87,12 +88,6 @@ export function Calendar() {
       addToast({ type: 'error', message: (err as Error).message || 'Could not delete event' });
     } finally {
       setIsDeleting(false);
-    }
-  };
-  
-  const handleGenerateDraft = () => {
-    if (selectedEvent) {
-      addToast({ type: 'info', message: 'Draft generation coming soon!' });
     }
   };
   
@@ -241,12 +236,6 @@ export function Calendar() {
                 </div>
                 
                 <div className="mt-4 space-y-2">
-                  <button 
-                    className="w-full btn-neon-solid"
-                    onClick={handleGenerateDraft}
-                  >
-                    Generate Draft
-                  </button>
                   {confirmDeleteId === selectedEvent.id ? (
                     <div className="space-y-2">
                       <p className="text-xs text-toxic-rose">

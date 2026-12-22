@@ -59,6 +59,20 @@ describe('useEvents().deleteEvent', () => {
     expect(EventsSDK.getEvents).toHaveBeenCalledTimes(2);
   });
 
+  it('drops every occurrence of the deleted event even when the refresh after it fails', async () => {
+    const other = { id: 'e2', seriesId: 'e2' } as EventWithContact;
+    vi.mocked(EventsSDK.getEvents).mockResolvedValueOnce({
+      success: true, error: null,
+      data: [{ id: 'e1_2026', seriesId: 'e1' }, { id: 'e1_2027', seriesId: 'e1' }, other] as EventWithContact[],
+    });
+    vi.mocked(EventsSDK.getEvents).mockResolvedValue({ success: false, data: null, error: new Error('offline') });
+    vi.mocked(EventsSDK.deleteEvent).mockResolvedValue({ success: true, data: undefined, error: null });
+    const { result } = await renderLoaded();
+
+    await act(async () => { await result.current.deleteEvent('e1'); });
+    expect(result.current.events).toEqual([other]);
+  });
+
   it('rejects with the SDK error when the delete fails, and still refetches', async () => {
     const failure = new Error('Event not found or already deleted. Refresh the calendar.');
     vi.mocked(EventsSDK.deleteEvent).mockResolvedValue({ success: false, data: null, error: failure });
