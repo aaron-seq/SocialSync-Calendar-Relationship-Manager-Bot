@@ -41,6 +41,13 @@ describe('DashboardLayout header', () => {
     expect(refetchDrafts).toHaveBeenCalledOnce();
   });
 
+  it('does not say in the notification list that nothing needs attention when loading failed', () => {
+    show({ contacts: { error: 'offline' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(screen.getByRole('menu')).toHaveTextContent('Could not load your latest data.');
+    expect(screen.getByRole('menu')).not.toHaveTextContent('Nothing needs your attention');
+  });
+
   it('makes no claim while the first load is running', () => {
     show({ contacts: { isLoading: true } });
     expect(screen.queryByText(/looks healthy/i)).not.toBeInTheDocument();

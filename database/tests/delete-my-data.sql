@@ -10,6 +10,7 @@ create function pg_temp.seed(owner uuid) returns void language plpgsql as $$
 declare
   new_contact uuid;
   new_event uuid;
+  new_draft uuid;
 begin
   insert into auth.users (id) values (owner);
   insert into public.contacts (user_id, full_name)
@@ -17,9 +18,9 @@ begin
   insert into public.events (contact_id, event_type, event_date)
     values (new_contact, 'BIRTHDAY', current_date + 10) returning id into new_event;
   insert into public.message_queue (contact_id, event_id, generated_content, status)
-    values (new_contact, new_event, 'Synthetic draft', 'WAITING_FOR_REVIEW');
-  insert into public.interaction_logs (contact_id, interaction_type)
-    values (new_contact, 'CALL');
+    values (new_contact, new_event, 'Synthetic draft', 'SENT') returning id into new_draft;
+  insert into public.interaction_logs (contact_id, interaction_type, message_queue_id)
+    values (new_contact, 'MESSAGE_SENT', new_draft);
   insert into public.user_assets (user_id, asset_name, asset_value)
     values (owner, 'Synthetic asset', 'value');
   insert into public.user_preferences (user_id) values (owner);

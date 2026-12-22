@@ -35,8 +35,9 @@ export function DashboardLayout() {
     refetchDrafts()
   }
 
+  const loadFailed = Boolean(contactsError || draftsError)
   let summary = 'Everything looks healthy today'
-  if (contactsError || draftsError) summary = 'Could not load your latest data.'
+  if (loadFailed) summary = 'Could not load your latest data.'
   else if (attentionCount > 0) summary = `${attentionCount} ${attentionCount === 1 ? 'item needs' : 'items need'} attention today`
   else if (contactsLoading || draftsLoading) summary = 'Loading…'
 
@@ -109,6 +110,7 @@ export function DashboardLayout() {
             <NotificationBell
               criticalContacts={criticalContacts}
               pendingDrafts={pendingDrafts}
+              loadFailed={loadFailed}
             />
 
             {/* Avatar */}
