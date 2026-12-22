@@ -562,8 +562,10 @@ alter table message_queue replica identity full;
 -- A new table with user data must be covered here;
 -- database/tests/delete-my-data.sql fails until it is.
 
+-- Returns the caller's id. The app clears the browser's only way into the account
+-- after this call, so it needs a positive answer rather than an empty one.
 create or replace function public.delete_my_data()
-returns void
+returns uuid
 language plpgsql
 security invoker
 set search_path = ''
@@ -576,6 +578,7 @@ begin
   delete from public.contacts where user_id = auth.uid();
   delete from public.user_assets where user_id = auth.uid();
   delete from public.user_preferences where user_id = auth.uid();
+  return auth.uid();
 end $$;
 
 revoke execute on function public.delete_my_data() from public, anon;

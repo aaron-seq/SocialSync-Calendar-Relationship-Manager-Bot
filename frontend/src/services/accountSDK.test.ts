@@ -65,9 +65,10 @@ function builder(table: string) {
 }
 
 const mockFrom = vi.fn((table: string) => builder(table));
+const mockRpc = vi.fn();
 
 vi.mock('./supabase.service', () => ({
-  getSupabaseClient: () => ({ from: mockFrom }),
+  getSupabaseClient: () => ({ from: mockFrom, rpc: mockRpc }),
   getUserId: vi.fn(async () => 'user-1'),
 }));
 
@@ -380,5 +381,45 @@ describe('AccountSDK.exportAll', () => {
 
     expect(result.success).toBe(false);
     expect(mockFrom).not.toHaveBeenCalled();
+  });
+});
+
+describe('AccountSDK.deleteAll', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('calls delete_my_data once, without saying whose data', async () => {
+    mockRpc.mockResolvedValue({ data: 'user-1', error: null });
+    expect(await AccountSDK.deleteAll()).toEqual({ success: true, data: null, error: null });
+    expect(mockRpc.mock.calls).toEqual([['delete_my_data']]);
+  });
+
+  it('says nothing was deleted when the database refuses', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'statement timeout' } });
+    const result = await AccountSDK.deleteAll();
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/^Nothing was deleted.*statement timeout/);
+  });
+
+  // postgrest-js reports an empty 404, which a proxy can send, as a success.
+  it.each([
+    ['no answer came back', { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }],
+    ['the answer is empty', { data: null, error: null }],
+    ['the answer is for someone else', { data: 'user-2', error: null }],
+  ])('does not claim to know the outcome when %s', async (_name, response) => {
+    mockRpc.mockResolvedValue(response);
+    const result = await AccountSDK.deleteAll();
+    expect(result.success).toBe(false);
+    expect(result.error?.message).not.toMatch(/nothing was deleted/i);
+    expect(result.error?.message).toMatch(/may or may not have been deleted/i);
+  });
+
+  it.each([
+    ['nobody is signed in', () => vi.mocked(getUserId).mockResolvedValueOnce(null)],
+    ['the session cannot be read', () => vi.mocked(getUserId).mockRejectedValueOnce(new Error('offline'))],
+  ])('sends nothing when %s', async (_name, arrange) => {
+    arrange();
+    const result = await AccountSDK.deleteAll();
+    expect(result.error?.message).toMatch(/^Nothing was deleted/);
+    expect(mockRpc).not.toHaveBeenCalled();
   });
 });

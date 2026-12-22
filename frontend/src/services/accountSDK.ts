@@ -101,6 +101,39 @@ export class AccountSDK {
   }
 
   /**
+   * Delete every row the signed-in user owns, in one database transaction.
+   * Safe to call again after any failure. The error message says whether the
+   * data is known to be untouched.
+   */
+  static async deleteAll(): Promise<SDKResponse<null>> {
+    return telemetry.measure('AccountSDK.deleteAll', async () => {
+      try {
+        const userId = await getUserId().catch((err: Error) => {
+          throw new Error(`Nothing was deleted: ${err.message}`);
+        });
+        if (!userId) throw new Error('Nothing was deleted: not signed in');
+
+        const { data, error } = await this.client.rpc('delete_my_data');
+        // An error code means the database or its API answered, and an error
+        // there rolls everything back.
+        if (error?.code) throw new Error(`Nothing was deleted: ${error.message}`);
+        // Otherwise only the caller's own id confirms the delete. The answer
+        // can get lost after the delete went through, and supabase-js reports
+        // a proxy's empty 404 as a success.
+        if (error || data !== userId) {
+          throw new Error(
+            `The server did not confirm, so your data may or may not have been deleted (${error?.message ?? 'unexpected answer'}). Trying again is safe.`
+          );
+        }
+        return { success: true, data: null, error: null };
+      } catch (err) {
+        telemetry.trackError(err as Error, 'AccountSDK.deleteAll');
+        return { success: false, data: null, error: err as Error };
+      }
+    });
+  }
+
+  /**
    * Read the rows of a contact-scoped table for the given contacts, a chunk
    * of ids at a time. Rows for anyone else's contacts are never requested.
    */

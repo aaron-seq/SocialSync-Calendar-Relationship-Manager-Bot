@@ -26,6 +26,9 @@ let supabaseClient: SupabaseClient | null = null;
  */
 const HAD_ACCOUNT_KEY = 'socialsync:had-account';
 
+/** Prefix of every local storage key this app writes itself. */
+const APP_KEY_PREFIX = 'socialsync:';
+
 function rememberAccount(): void {
   try {
     localStorage.setItem(HAD_ACCOUNT_KEY, '1');
@@ -42,9 +45,11 @@ function hadAccount(): boolean {
   }
 }
 
+/** Looks under supabase-js's default storage key for this project. */
 function hasStoredSession(): boolean {
   try {
-    return Object.keys(localStorage).some(key => /^sb-.+-auth-token$/.test(key));
+    const [project] = new URL(SUPABASE_URL).hostname.split('.');
+    return localStorage.getItem(`sb-${project}-auth-token`) !== null;
   } catch {
     return false;
   }
@@ -201,15 +206,40 @@ export async function getUserId(): Promise<string | null> {
   return data.session?.user?.id ?? null;
 }
 
+/** True while clearLocalAccount() ends the session, which is not a loss. */
+let endingSession = false;
+
 /**
  * Follow the session after start-up, including changes made in other tabs.
  * Calls back with the user id whenever there is a session (the same id on
- * every token refresh), and with null when the session was lost.
+ * every token refresh), and with null when the session was lost: refused by
+ * the server, or ended in another tab.
  */
 export function onSessionChange(callback: (userId: string | null) => void): () => void {
   const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
     if (session) callback(session.user.id);
-    else if (event === 'SIGNED_OUT') callback(null);
+    else if (event === 'SIGNED_OUT' && !endingSession) callback(null);
   });
   return () => data.subscription.unsubscribe();
+}
+
+/**
+ * Remove what this app keeps in the browser: Cache Storage, its local storage
+ * keys and the session. The next load is then a first run. Rejects if any part
+ * fails; the session goes last, so calling it again picks up what is left.
+ */
+export async function clearLocalAccount(): Promise<void> {
+  if (typeof caches !== 'undefined') {
+    for (const name of await caches.keys()) await caches.delete(name);
+  }
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith(APP_KEY_PREFIX)) localStorage.removeItem(key);
+  }
+
+  endingSession = true;
+  const { error } = await getSupabaseClient().auth.signOut({ scope: 'local' });
+  if (error) {
+    endingSession = false;
+    throw error;
+  }
 }

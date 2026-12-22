@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { GlassCard } from '@/components/ui/glass-card';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { useAccount } from '@/bloc/account/account.bloc';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { useMessages } from '@/bloc/messages/messages.bloc';
 import { calculateAverageHealth } from '@/bloc/contacts/contacts.bloc';
-import { Database, Sparkles, Bell, User, Check, X, Download } from 'lucide-react';
+import { Database, Sparkles, Bell, User, Check, X, Download, Trash2 } from 'lucide-react';
+
+const DELETE_PHRASE = 'delete all my data';
 
 function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: string }) {
   return (
@@ -30,11 +32,15 @@ function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: 
 export function Settings() {
   const { contacts, isLoading: contactsLoading, error: contactsError, refetch: refetchContacts } = useContacts();
   const { drafts, isLoading: draftsLoading, error: draftsError, refetch: refetchDrafts } = useMessages();
-  const { userId, llmConfigured: groqReady, isExporting, exportData } = useAccount();
+  const { userId, llmConfigured: groqReady, isExporting, exportData, isDeleting, deleteData } = useAccount();
   const { toasts, addToast, dismissToast } = useToasts();
   const [permission, setPermission] = useState(
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
   );
+
+  const [confirmation, setConfirmation] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const canDelete = confirmation === DELETE_PHRASE && !isDeleting && !isExporting;
 
   // Never show a zero that only means "not loaded".
   const contactValue = (value: string | number) => (contactsError ? '—' : contactsLoading ? '…' : value);
@@ -54,6 +60,17 @@ export function Settings() {
       addToast({ type: 'success', message: 'Export downloaded' });
     } catch (err) {
       addToast({ type: 'error', message: `Export failed: ${(err as Error).message}` });
+    }
+  };
+
+  const handleDelete = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canDelete) return;
+    setDeleteError(null);
+    try {
+      await deleteData();
+    } catch (err) {
+      setDeleteError((err as Error).message);
     }
   };
 
@@ -159,7 +176,7 @@ export function Settings() {
         <div className="mt-4 pt-4 border-t border-white/5">
           <button
             onClick={handleExport}
-            disabled={isExporting}
+            disabled={isExporting || isDeleting}
             className="btn-neon text-sm flex items-center gap-2 disabled:opacity-50"
           >
             <Download className="w-4 h-4" /> {isExporting ? 'Exporting…' : 'Export my data'}
@@ -169,6 +186,46 @@ export function Settings() {
             accounts can't be recovered if browser data is cleared, so keep a copy.
           </p>
         </div>
+      </GlassCard>
+
+      <GlassCard className="p-5 border border-toxic-rose/30">
+        <h2 className="font-medium text-starlight flex items-center gap-2 mb-3">
+          <Trash2 className="w-4 h-4 text-toxic-rose" /> Delete your data
+        </h2>
+        <p className="text-sm text-moon-dust">
+          Deletes every contact, event, draft, logged interaction, saved asset and preference in
+          this account, and clears what SocialSync keeps in this browser. This cannot be undone.
+          Export your data first if you might want it later.
+        </p>
+        <p className="text-xs text-moon-dust mt-2">
+          An empty anonymous sign-in record, a random ID with none of the data above, stays in
+          the database.
+        </p>
+        <form onSubmit={handleDelete} className="mt-4">
+          <label htmlFor="delete-confirmation" className="block text-sm text-starlight mb-2">
+            Type <strong>{DELETE_PHRASE}</strong> to confirm
+          </label>
+          <input
+            id="delete-confirmation"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={confirmation}
+            onChange={e => setConfirmation(e.target.value)}
+            className="block w-full max-w-sm mb-3 px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight focus:outline-none focus:border-neon-violet/50 transition-colors"
+          />
+          <button
+            type="submit"
+            disabled={!canDelete}
+            className="btn-neon text-sm flex items-center gap-2 text-toxic-rose border-toxic-rose/30 hover:bg-toxic-rose/10 disabled:opacity-50"
+          >
+            <Trash2 className="w-4 h-4" /> {isDeleting ? 'Deleting…' : 'Delete all my data'}
+          </button>
+        </form>
+        {deleteError && (
+          <p role="alert" className="text-sm text-toxic-rose mt-3">{deleteError}</p>
+        )}
       </GlassCard>
 
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />

@@ -141,6 +141,12 @@ describe('ensureSession', () => {
     expect(signUps()).toBe(1);
   });
 
+  it("ignores another project's session on the same origin", async () => {
+    localStorage.setItem('sb-other-auth-token', JSON.stringify(session('someone')));
+    const { ensureSession } = await load();
+    expect(await settle(ensureSession())).toEqual({ success: true, data: 'new-user' });
+  });
+
   it('reports a session that disappeared from storage after a successful run', async () => {
     await settle((await load()).ensureSession());
     localStorage.removeItem(storageKey);
@@ -202,6 +208,72 @@ describe('requests without a session', () => {
     const { getSupabaseClient } = await load();
     const { data, error } = await settle(Promise.resolve(getSupabaseClient().from('contacts').select()));
     expect({ data, error }).toEqual({ data: [], error: null });
+  });
+});
+
+describe('clearLocalAccount', () => {
+  const cacheNames = ['socialsync-v2', 'old'];
+  const deleteCache = vi.fn(async (_name: string) => true);
+
+  beforeEach(() => {
+    deleteCache.mockClear();
+    vi.stubGlobal('caches', { keys: async () => cacheNames, delete: deleteCache });
+    store(session('owner'));
+    answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : new Response(null, { status: 204 }));
+  });
+
+  it('clears the caches, the app keys and the session, so the next load is a first run', async () => {
+    const service = await load();
+    await settle(service.ensureSession());
+    localStorage.setItem('socialsync:reminded:e1:2026-12-22:1', 'x');
+    localStorage.setItem('another-app', 'keep');
+    const lost = vi.fn();
+    service.onSessionChange(userId => { if (userId === null) lost(); });
+
+    await settle(service.clearLocalAccount());
+
+    expect(deleteCache.mock.calls.map(([name]) => name)).toEqual(cacheNames);
+    expect(Object.keys(localStorage)).toEqual(['another-app']);
+    // This tab ended the session itself: that isn't a lost session.
+    expect(lost).not.toHaveBeenCalled();
+
+    const next = await load();
+    expect(await settle(next.ensureSession())).toEqual({ success: true, data: 'new-user' });
+  });
+
+  it('rejects when the session could not be ended, and reports a later loss again', async () => {
+    const service = await load();
+    await settle(service.ensureSession());
+    const seen: (string | null)[] = [];
+    service.onSessionChange(userId => seen.push(userId));
+    answer = () => json(500, { code: 'unexpected_failure', message: 'Database error' });
+
+    await expect(settle(service.clearLocalAccount())).rejects.toThrow('Database error');
+    expect(storedUser()).toBe('owner');
+
+    answer = refused;
+    await settle(service.getSupabaseClient().auth.refreshSession());
+    expect(seen[seen.length - 1]).toBeNull();
+  });
+
+  it('tells the other open tabs, then moves them to the new account', async () => {
+    vi.useRealTimers();
+    store(session('owner'));
+    const tabA = await load();
+    await tabA.ensureSession();
+    const tabB = await load();
+    await tabB.ensureSession();
+    const seenByB: (string | null)[] = [];
+    tabB.onSessionChange(userId => seenByB.push(userId));
+
+    await tabA.clearLocalAccount();
+    await vi.waitFor(() => expect(seenByB[seenByB.length - 1]).toBeNull());
+    expect(await tabB.getUserId()).toBeNull();
+
+    // Tab A reloads and signs in as on a first run.
+    await (await load()).ensureSession();
+    await vi.waitFor(() => expect(seenByB[seenByB.length - 1]).toBe('new-user'));
+    expect(await tabB.getUserId()).toBe('new-user');
   });
 });
 

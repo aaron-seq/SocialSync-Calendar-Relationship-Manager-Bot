@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Settings } from './settings';
 import settingsSource from './settings.tsx?raw';
@@ -17,13 +17,15 @@ vi.mock('@/bloc/messages/messages.bloc', async importOriginal => ({
 }));
 
 const exportData = vi.fn();
+const deleteData = vi.fn();
+const account = {
+  userId: 'user-1', llmConfigured: false, isExporting: false, isDeleting: false, exportData, deleteData,
+};
 
 describe('Settings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(useAccount).mockReturnValue({
-      userId: 'user-1', llmConfigured: false, isExporting: false, exportData,
-    });
+    vi.mocked(useAccount).mockReturnValue(account);
     vi.mocked(useContacts).mockReturnValue({ contacts: [] } as unknown as ReturnType<typeof useContacts>);
     vi.mocked(useMessages).mockReturnValue({ drafts: [] } as unknown as ReturnType<typeof useMessages>);
   });
@@ -52,17 +54,13 @@ describe('Settings', () => {
   });
 
   it('disables the button while an export is running', () => {
-    vi.mocked(useAccount).mockReturnValue({
-      userId: 'user-1', llmConfigured: false, isExporting: true, exportData,
-    });
+    vi.mocked(useAccount).mockReturnValue({ ...account, isExporting: true });
     render(<Settings />);
     expect(screen.getByRole('button', { name: /export/i })).toBeDisabled();
   });
 
   it('shows the user id and LLM status from the account bloc', () => {
-    vi.mocked(useAccount).mockReturnValue({
-      userId: 'user-42', llmConfigured: true, isExporting: false, exportData,
-    });
+    vi.mocked(useAccount).mockReturnValue({ ...account, userId: 'user-42', llmConfigured: true });
     render(<Settings />);
     expect(screen.getByText('User ID: user-42')).toBeInTheDocument();
     expect(screen.getByText('llama-3.3-70b-versatile')).toBeInTheDocument();
@@ -100,6 +98,64 @@ describe('Settings', () => {
     vi.mocked(useMessages).mockReturnValue({ drafts: [], isLoading: true } as unknown as ReturnType<typeof useMessages>);
     render(<Settings />);
     expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  describe('delete all my data', () => {
+    const button = () => screen.getByRole('button', { name: /delete all my data|deleting/i });
+    const type = (value: string) =>
+      fireEvent.change(screen.getByLabelText(/to confirm/i), { target: { value } });
+
+    it('explains what goes, what stays, and that it is final', () => {
+      render(<Settings />);
+      expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument();
+      expect(screen.getByText(/export your data first/i)).toBeInTheDocument();
+      expect(screen.getByText(/empty anonymous sign-in record/i)).toBeInTheDocument();
+    });
+
+    it('stays disabled until the exact phrase is typed', () => {
+      render(<Settings />);
+      for (const value of ['', 'delete', 'Delete all my data', 'delete all my data ']) {
+        type(value);
+        expect(button()).toBeDisabled();
+        fireEvent.submit(button().closest('form')!);
+      }
+      expect(deleteData).not.toHaveBeenCalled();
+      type('delete all my data');
+      expect(button()).toBeEnabled();
+    });
+
+    it('deletes once the phrase is typed', async () => {
+      deleteData.mockResolvedValue(undefined);
+      render(<Settings />);
+      type('delete all my data');
+      await act(async () => { fireEvent.click(button()); });
+      expect(deleteData).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the failure on screen and allows another try', async () => {
+      deleteData.mockRejectedValue(new Error('Nothing was deleted: timeout'));
+      render(<Settings />);
+      type('delete all my data');
+      await act(async () => { fireEvent.click(button()); });
+      expect(screen.getByRole('alert')).toHaveTextContent('Nothing was deleted: timeout');
+      expect(button()).toBeEnabled();
+    });
+
+    it('is busy while deleting, and exporting waits', () => {
+      vi.mocked(useAccount).mockReturnValue({ ...account, isDeleting: true });
+      render(<Settings />);
+      type('delete all my data');
+      expect(button()).toBeDisabled();
+      expect(button()).toHaveTextContent(/deleting/i);
+      expect(screen.getByRole('button', { name: /export my data/i })).toBeDisabled();
+    });
+
+    it('waits for a running export', () => {
+      vi.mocked(useAccount).mockReturnValue({ ...account, isExporting: true });
+      render(<Settings />);
+      type('delete all my data');
+      expect(button()).toBeDisabled();
+    });
   });
 
   it('does not import from services', () => {

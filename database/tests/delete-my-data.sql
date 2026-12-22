@@ -68,11 +68,15 @@ end $$;
 
 -- Calls the function as an API role. Returns 'ok', or the SQLSTATE it raised.
 create function pg_temp.call_as(api_role text, caller uuid) returns text language plpgsql as $$
+declare answer uuid;
 begin
   perform set_config('request.jwt.claim.sub', coalesce(caller::text, ''), true);
   perform set_config('role', api_role, true);
-  perform public.delete_my_data();
+  answer := public.delete_my_data();
   perform set_config('role', 'none', true);
+  if answer is distinct from caller then
+    return 'the wrong id';
+  end if;
   return 'ok';
 exception when others then
   return sqlstate;

@@ -2,11 +2,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exportFileName, useAccount } from './account.bloc';
 import { AccountSDK, type AccountExport } from '@/services/accountSDK';
-import { getUserId } from '@/services/supabase.service';
+import { clearLocalAccount, getUserId } from '@/services/supabase.service';
 import { isLLMConfigured } from '@/services/llm.service';
 
-vi.mock('@/services/accountSDK', () => ({ AccountSDK: { exportAll: vi.fn() } }));
-vi.mock('@/services/supabase.service', () => ({ getUserId: vi.fn() }));
+vi.mock('@/services/accountSDK', () => ({ AccountSDK: { exportAll: vi.fn(), deleteAll: vi.fn() } }));
+vi.mock('@/services/supabase.service', () => ({ getUserId: vi.fn(), clearLocalAccount: vi.fn() }));
 vi.mock('@/services/llm.service', () => ({ isLLMConfigured: vi.fn() }));
 
 const payload: AccountExport = {
@@ -112,5 +112,66 @@ describe('useAccount', () => {
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(clicked).toHaveLength(0);
     expect(result.current.isExporting).toBe(false);
+  });
+
+  describe('deleteData', () => {
+    const replace = vi.fn();
+
+    beforeEach(() => {
+      vi.stubGlobal('location', { replace });
+      vi.mocked(AccountSDK.deleteAll).mockResolvedValue({ success: true, data: null, error: null });
+      vi.mocked(clearLocalAccount).mockResolvedValue(undefined);
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    async function mount() {
+      const { result } = renderHook(() => useAccount());
+      await waitFor(() => expect(result.current.userId).toBe('user-1'));
+      return result;
+    }
+
+    it('clears this browser only after the server confirmed, then starts again', async () => {
+      let confirm!: () => void;
+      vi.mocked(AccountSDK.deleteAll).mockReturnValue(new Promise(resolve => {
+        confirm = () => resolve({ success: true, data: null, error: null });
+      }));
+      const result = await mount();
+
+      let done!: Promise<void>;
+      act(() => { done = result.current.deleteData(); });
+      expect(result.current.isDeleting).toBe(true);
+      expect(clearLocalAccount).not.toHaveBeenCalled();
+
+      await act(async () => { confirm(); await done; });
+      expect(clearLocalAccount).toHaveBeenCalledOnce();
+      expect(replace).toHaveBeenCalledWith('/');
+      // Busy until the new page takes over, so nothing can be clicked meanwhile.
+      expect(result.current.isDeleting).toBe(true);
+    });
+
+    it('keeps everything in this browser when the server delete fails', async () => {
+      vi.mocked(AccountSDK.deleteAll).mockResolvedValue({
+        success: false, data: null, error: new Error('Nothing was deleted: timeout'),
+      });
+      const result = await mount();
+      await act(async () => {
+        await expect(result.current.deleteData()).rejects.toThrow('Nothing was deleted: timeout');
+      });
+      expect(clearLocalAccount).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+      expect(result.current.isDeleting).toBe(false);
+    });
+
+    it('says the server data is gone when only this browser could not be cleared', async () => {
+      vi.mocked(clearLocalAccount).mockRejectedValue(new Error('offline'));
+      const result = await mount();
+      await act(async () => {
+        await expect(result.current.deleteData()).rejects.toThrow(
+          /data was deleted from the server, but this browser could not be cleared/i
+        );
+      });
+      expect(replace).not.toHaveBeenCalled();
+      expect(result.current.isDeleting).toBe(false);
+    });
   });
 });
