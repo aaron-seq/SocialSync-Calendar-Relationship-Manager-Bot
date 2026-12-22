@@ -6,26 +6,20 @@ SocialSync is a React-based Progressive Web App (PWA) designed to manage relatio
 
 ```mermaid
 graph TD
-    User[User Interface] --> BLoC[BLoC Layer (Hooks)]
-    BLoC --> SDK[SDK Layer (Static Classes)]
-    SDK --> Supabase[Supabase Client]
-
-    subgraph "Frontend Architecture"
-        UI[Components / Pages]
-        BLoC
-        SDK
-        Utils[Utilities / Helpers]
+    subgraph browser ["Browser"]
+        UI["Pages and components"] --> BLoC["BLoC layer (hooks)"]
+        BLoC --> SDK["SDK layer (static classes)"]
+        BLoC --> Utils["Utilities (pure functions)"]
+        SDK --> Utils
+        Live["useRealtime hook"] -.-> BLoC
     end
 
-    subgraph "Backend"
-        Supabase
-        DB[(Postgres DB)]
-        Realtime[Realtime Service]
+    subgraph supabase ["Supabase"]
+        DB[("Postgres with row-level security")] --> Realtime["Realtime"]
     end
 
-    Supabase --> DB
-    Supabase --> Realtime
-    Realtime -.-> BLoC
+    SDK --> DB
+    Realtime -.-> Live
 ```
 
 ## 2. State Management (BLoC Pattern)
@@ -46,13 +40,13 @@ We use the **BLoC (Business Logic Component)** pattern adapted for React custom 
 
 ## 3. SDK Layer Design
 
-The SDK layer consists of static classes that act as the **sole entry point** for all backend interactions.
+The SDK layer consists of static classes that every read and write goes through. The one other user of the Supabase client is `hooks/useRealtime.ts`, which only listens for changes so that a bloc knows when to load again.
 
 **Key Responsibilities:**
 
 - **Data Mapping**: Transforming Snake_case (DB) <-> CamelCase (Frontend).
 - **Error Handling**: Catching Supabase errors and returning standardized result objects.
-- **Telemetry**: Logging all API calls for performance monitoring.
+- **Telemetry**: Timing each call and logging it to the browser console in development. Nothing is sent anywhere.
 - **Business Calculations**: Applying logic like `healthScore` calculation on fetch.
 
 ## 4. AI Integration Flow
@@ -82,7 +76,9 @@ sequenceDiagram
 ## 5. Directory Structure
 
 ```
+demo/               # Local stand-in for Supabase, used by npm run demo
 src/
+├── App.tsx         # Sign-in, then the routes
 ├── bloc/           # Business Logic Components (Custom Hooks)
 │   ├── account/
 │   ├── contacts/
@@ -91,8 +87,12 @@ src/
 │   └── messages/
 ├── components/     # UI Components
 │   ├── forms/
-│   ├── ui/         # Generic UI (Buttons, Cards)
+│   ├── ui/         # Generic UI (cards, dialogs, toasts)
 │   └── ...
+├── hooks/          # Realtime, reminders and reloading together
+├── layouts/        # Navigation and page frame
+├── lib/            # Logger and class name helpers
+├── pages/          # One file per screen
 ├── services/       # SDK Layer & External Services
 │   ├── accountSDK.ts
 │   ├── contactsSDK.ts
@@ -101,6 +101,7 @@ src/
 │   ├── llm.service.ts
 │   ├── messagesSDK.ts
 │   └── supabase.service.ts  # Client and sign-in
+├── styles/         # Global CSS
 ├── types/          # TypeScript Definitions
 └── utils/          # Helper Functions (Math, Date, etc.)
 ```

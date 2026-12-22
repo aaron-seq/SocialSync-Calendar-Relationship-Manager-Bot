@@ -1,0 +1,30 @@
+name: Feature request
+description: Something SocialSync should help you do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [roadmap](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/blob/feature/production-readiness/ROADMAP.md) first. This issue is public, so leave out real people's details.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the last time this came up, rather than the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Do other people need this too?
+      description: Links to requests or reviews of similar apps help it get onto the roadmap.

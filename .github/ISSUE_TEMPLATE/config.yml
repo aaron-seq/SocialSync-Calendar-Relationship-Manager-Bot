@@ -1,0 +1,6 @@
+# Questions go in a blank issue.
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/security/advisories/new
+    about: Private. Only the maintainers can read it.

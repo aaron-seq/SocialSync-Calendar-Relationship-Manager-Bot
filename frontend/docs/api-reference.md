@@ -123,7 +123,13 @@ interface Contact {
 interface DraftWithContext {
   id: string;
   generatedContent: string;
-  aiRationale: string; // Explanation for the generated content
-  status: "WAITING_FOR_REVIEW" | "APPROVED_WAITING" | "SENT" | "CANCELLED";
+  aiRationale?: string; // Explanation for the generated content
+  status:
+    | "PENDING_GENERATION"
+    | "WAITING_FOR_REVIEW"
+    | "APPROVED_WAITING"
+    | "SENT"
+    | "FAILED"
+    | "CANCELLED";
 }
 ```

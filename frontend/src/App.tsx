@@ -38,15 +38,20 @@ function SetupRequired() {
 
         <pre className="p-4 rounded-lg bg-void-slate/60 text-xs font-mono text-moon-dust overflow-x-auto mb-5">
 {`VITE_SUPABASE_URL=https://xxxx.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGci...
+VITE_SUPABASE_ANON_KEY=sb_publishable_...
 VITE_GROQ_API_KEY=gsk_...        # optional`}
         </pre>
 
         <ol className="text-sm text-moon-dust space-y-2 list-decimal list-inside">
           <li>Create a project at supabase.com</li>
           <li>Run <code className="text-starlight">database/schema.sql</code> in the SQL Editor</li>
-          <li>Copy the URL and anon key from Settings → API</li>
+          <li>Copy the URL and publishable key from the Connect dialog</li>
         </ol>
+
+        <p className="text-sm text-moon-dust mt-4">
+          Just looking? Run <code className="text-starlight">npm run demo</code> to see the app
+          with sample people.
+        </p>
 
         <p className="text-xs text-moon-dust/70 mt-5">
           AI drafts: {isLLMConfigured()

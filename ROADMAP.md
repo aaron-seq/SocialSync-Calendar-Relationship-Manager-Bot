@@ -35,7 +35,7 @@ All of this is on the default branch. It was merged and tested as a whole in [#4
 | A daily or weekly email digest at your local time | [#34](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/34) | At most 5 due contacts; nothing sent twice; a linked email required; one-click unsubscribe | [#33](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/33) |
 | Web push reminders | [#35](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/35) | An iOS delivery check comes first; then desktop Chrome and, if the check passes, installed iOS | A hosted build |
 | Occasions in the calendar you already use | [#36](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/36) | A private link you can rotate and revoke; no attendees, organizer or notes; checked in Google, Apple and Outlook | A hosted function |
-| Dialogs, menus and details meet keyboard and contrast basics | [#46](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/46) | Each box in the issue is checked | Nothing: good first issues |
+| Dialogs, menus and details meet keyboard and contrast basics | [#46](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/46) | Each box in the issue is checked | Nothing: it lists small issues to pick from |
 
 ## Later: waiting on a trigger
 
@@ -45,7 +45,7 @@ All of this is on the default branch. It was merged and tested as a whole in [#4
 | Group cadence defaults (for example family monthly) | custom cadence shipped |
 | Linked contacts (partner, children) as a field | import shipped and households arrive as separate contacts |
 | Drafts that use recent contact notes, off by default | Groq server function (#5) shipped and an opt-in design reviewed |
-| Post-occasion prompt and event editing, including one occurrence vs the whole series | Mark as sent merged, or a reported need to change an occasion without delete-and-recreate |
+| Post-occasion prompt and event editing, including one occurrence vs the whole series | someone reports needing to change an occasion without deleting and adding it again |
 | CSV and vCard export | import shipped (shares its parser and fixtures) |
 | Telegram reminders (spike first) | email digest shipped and users ask for a chat channel |
 | Server-side duplicate search | a measured contact list where client-side search is noticeably slow |
@@ -54,4 +54,4 @@ All of this is on the default branch. It was merged and tested as a whole in [#4
 
 A feature joins the roadmap only with public evidence that people need it, such as long-standing requests in comparable projects or reviews of comparable apps. Each feature issue links that evidence. Ideas without it stay out, however appealing.
 
-Suggest something with the feature request form in Issues.
+Suggest something with the [feature request form](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/new?template=feature_request.yml).
