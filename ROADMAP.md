@@ -35,7 +35,7 @@ All of this is on the default branch. It was merged and tested as a whole in [#4
 | A daily or weekly email digest at your local time | [#34](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/34) | At most 5 due contacts; nothing sent twice; a linked email required; one-click unsubscribe | [#33](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/33) |
 | Web push reminders | [#35](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/35) | An iOS delivery check comes first; then desktop Chrome and, if the check passes, installed iOS | A hosted build |
 | Occasions in the calendar you already use | [#36](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/36) | A private link you can rotate and revoke; no attendees, organizer or notes; checked in Google, Apple and Outlook | A hosted function |
-| Dialogs, menus and details meet keyboard and contrast basics | [#46](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/46) | Each box in the issue is checked | Nothing: good first issues |
+| Dialogs, menus and details meet keyboard and contrast basics | [#46](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/46) | Each box in the issue is checked | Nothing: it lists small issues to pick from |
 
 ## Later: waiting on a trigger
 
