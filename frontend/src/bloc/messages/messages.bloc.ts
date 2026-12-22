@@ -115,9 +115,10 @@ export function useMessages() {
       }));
       return true;
     } else {
+      fetchDrafts();
       throw result.error;
     }
-  }, []);
+  }, [fetchDrafts]);
 
   const rejectDraft = useCallback(async (id: string) => {
     const result = await MessagesSDK.rejectDraft(id);
@@ -128,9 +129,10 @@ export function useMessages() {
       }));
       return true;
     } else {
+      fetchDrafts();
       throw result.error;
     }
-  }, []);
+  }, [fetchDrafts]);
 
   const generateDraft = useCallback(async (contactId: string) => {
     setState(prev => ({ ...prev, isGenerating: true }));
