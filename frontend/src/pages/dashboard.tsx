@@ -235,7 +235,7 @@ export function Dashboard() {
       </div>
       
       {draftsError && <LoadError what="drafts" error={draftsError} stale={drafts.length > 0} onRetry={refetchDrafts} />}
-      
+
       {/* Quick Actions */}
       {contacts.length > 0 && (
         <div className="flex flex-wrap gap-3">

@@ -118,7 +118,7 @@ grant execute on function mark_draft_sent(uuid), undo_mark_draft_sent(uuid) to a
 -- Joining events and drafts multiplies the rows, so count each one once.
 create or replace view contact_health_dashboard
   with (security_invoker = true) as
-select 
+select
   c.id,
   c.full_name,
   c.nickname,

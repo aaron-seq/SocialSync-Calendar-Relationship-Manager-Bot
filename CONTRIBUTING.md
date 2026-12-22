@@ -57,7 +57,7 @@ test(bloc): add unit tests for automation policy
 
 ## Before opening a pull request
 
-1. Update from main: `git pull origin main`.
+1. Update from the default branch: `git pull origin feature/production-readiness`.
 2. Run the checks from `frontend/`. CI runs the same checks on pull requests.
 
    ```sh
