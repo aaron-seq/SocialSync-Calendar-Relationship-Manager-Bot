@@ -96,6 +96,19 @@ insert into attempts values
   ($$update interaction_logs set contact_id = '10000000-0000-0000-0000-00000000000a'$$, null),
   ($$update user_assets set user_id = '00000000-0000-0000-0000-00000000000a'$$, null),
   ($$update user_preferences set user_id = '00000000-0000-0000-0000-00000000000a'$$, null),
+  -- Attach rows to user A's, or to rows of another contact of the same user
+  ($$update message_queue set event_id = '20000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update message_queue set event_id = '20000000-0000-0000-0000-0000000000b2'$$, null),
+  ($$insert into message_queue (contact_id, event_id)
+     values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000a')$$, null),
+  ($$insert into message_queue (contact_id, event_id)
+     values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-0000000000b2')$$, null),
+  ($$update interaction_logs set message_queue_id = '30000000-0000-0000-0000-00000000000a'$$, null),
+  ($$update interaction_logs set message_queue_id = '30000000-0000-0000-0000-0000000000b2'$$, null),
+  ($$insert into interaction_logs (contact_id, interaction_type, message_queue_id)
+     values ('10000000-0000-0000-0000-00000000000b', 'MESSAGE_SENT', '30000000-0000-0000-0000-00000000000a')$$, null),
+  ($$insert into interaction_logs (contact_id, interaction_type, message_queue_id)
+     values ('10000000-0000-0000-0000-00000000000b', 'MESSAGE_SENT', '30000000-0000-0000-0000-0000000000b2')$$, null),
   ($$delete from contacts$$, 2),
   ($$delete from events$$, 2),
   ($$delete from message_queue$$, 2),
@@ -196,5 +209,177 @@ begin
   if (select count(*) from contacts) <> 1 then
     raise exception 'RLS smoke test FAILED: user A sees another user''s contact';
   end if;
-  raise notice 'RLS smoke test passed';
 end $$;
+
+-- Still user A: contact_health_dashboard counts each event and draft once.
+do $$
+declare upcoming int; pending int;
+begin
+  insert into events (contact_id, event_type, event_date)
+    values ('10000000-0000-0000-0000-00000000000a', 'CUSTOM', current_date + 20);
+  insert into message_queue (id, contact_id, status, platform_used) values
+    ('30000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-00000000000a', 'WAITING_FOR_REVIEW', 'SMS'),
+    ('30000000-0000-0000-0000-0000000000a3', '10000000-0000-0000-0000-00000000000a', 'CANCELLED', 'SMS');
+  select upcoming_events_count, pending_messages into upcoming, pending from contact_health_dashboard;
+  if upcoming <> 2 or pending <> 2 then
+    raise exception 'Smoke test FAILED: contact_health_dashboard counts % events and % drafts, expected 2 and 2', upcoming, pending;
+  end if;
+end $$;
+
+-- Mark as sent and undo, on user A's first draft.
+create function pg_temp.expect_error(statement text, pattern text) returns void language plpgsql as $$
+begin
+  begin
+    execute statement;
+  exception when others then
+    if sqlerrm not like pattern then
+      raise exception 'Smoke test FAILED: expected "%", got "%" from: %', pattern, sqlerrm, statement;
+    end if;
+    return;
+  end;
+  raise exception 'Smoke test FAILED: no error from: %', statement;
+end $$;
+
+-- touchpoints: the contact's logs other than notes; the seeded call is one.
+create function pg_temp.expect_state(step text, status text, touchpoints int, last_contact timestamptz) returns void
+language plpgsql as $$
+declare
+  want text := concat_ws(' / ', status, status = 'SENT', touchpoints, last_contact);
+  got text;
+begin
+  select concat_ws(' / ', d.status, d.actual_sent_time is not null,
+      (select count(*) from interaction_logs l where l.contact_id = c.id and l.interaction_type <> 'NOTE'),
+      c.last_interaction_date)
+    into got from message_queue d join contacts c on c.id = d.contact_id
+    where d.id = '30000000-0000-0000-0000-00000000000a';
+  if got is distinct from want then
+    raise exception 'Smoke test FAILED: %: got "%", expected "%"', step, got, want;
+  end if;
+end $$;
+
+do $$
+declare
+  a constant uuid := '10000000-0000-0000-0000-00000000000a';
+  d1 constant uuid := '30000000-0000-0000-0000-00000000000a';
+  d2 constant uuid := '30000000-0000-0000-0000-0000000000a2';
+  mark constant text := format('select mark_draft_sent(%L)', d1);
+  undo constant text := format('select undo_mark_draft_sent(%L)', d1);
+  t0 constant timestamptz := now();              -- constant within this block
+  call_date constant timestamptz := t0 - interval '40 days';
+  manual constant timestamptz := t0 - interval '30 days';  -- a date with no log behind it
+begin
+  update interaction_logs set interaction_date = call_date;
+  insert into interaction_logs (contact_id, interaction_type, interaction_date)
+    values (a, 'NOTE', t0 - interval '1 day');   -- a note is not a touchpoint
+  update contacts set last_interaction_date = manual;
+
+  perform pg_temp.expect_error(mark, 'Draft is unavailable or not approved%');
+  perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
+  perform pg_temp.expect_state('refused while waiting for review', 'WAITING_FOR_REVIEW', 1, manual);
+  perform pg_temp.expect_error(format('select mark_draft_sent(%L)', gen_random_uuid()), 'Draft is unavailable%');
+
+  update message_queue set status = 'APPROVED_WAITING', platform_used = 'SMS' where id in (d1, d2);
+  execute mark;
+  perform pg_temp.expect_state('marked', 'SENT', 2, t0);
+  if not exists (select 1 from interaction_logs where message_queue_id = d1 and contact_id = a
+      and interaction_type = 'MESSAGE_SENT' and platform = 'SMS' and interaction_date = t0) then
+    raise exception 'Smoke test FAILED: the log is not a MESSAGE_SENT linked to the draft, on its platform';
+  end if;
+  perform pg_temp.expect_error(mark, 'Draft is unavailable or not approved%');
+  perform pg_temp.expect_error(format($q$insert into interaction_logs (contact_id, interaction_type, message_queue_id)
+    values (%L, 'MESSAGE_SENT', %L)$q$, a, d1), 'duplicate key%idx_interaction_logs_message_queue%');
+  perform pg_temp.expect_state('marked twice', 'SENT', 2, t0);
+
+  execute undo;
+  perform pg_temp.expect_state('undone', 'APPROVED_WAITING', 1, manual);
+  perform pg_temp.expect_error(undo, 'Draft is unavailable or not marked as sent%');
+  perform pg_temp.expect_state('undone twice', 'APPROVED_WAITING', 1, manual);
+
+  -- No date before the mark: undo falls back to the newest remaining touchpoint.
+  update contacts set last_interaction_date = null;
+  execute mark;
+  execute undo;
+  perform pg_temp.expect_state('undone with no earlier date', 'APPROVED_WAITING', 1, call_date);
+
+  -- A date already in the future is neither moved back by the mark nor by undo.
+  update contacts set last_interaction_date = t0 + interval '2 days';
+  execute mark;
+  perform pg_temp.expect_state('marked with a later date', 'SENT', 2, t0 + interval '2 days');
+  execute undo;
+  perform pg_temp.expect_state('undone with a later date', 'APPROVED_WAITING', 1, t0 + interval '2 days');
+
+  -- Users can write their own logs, so the saved date may be anything: undo
+  -- never uses it to move the date forward.
+  update contacts set last_interaction_date = manual;
+  execute mark;
+  update interaction_logs set previous_last_interaction_date = t0 + interval '5 days' where message_queue_id = d1;
+  execute undo;
+  perform pg_temp.expect_state('undone with a tampered saved date', 'APPROVED_WAITING', 1, call_date);
+
+  -- A manual change after the mark, even to an older date, survives undo.
+  execute mark;
+  update contacts set last_interaction_date = t0 - interval '10 days';
+  execute undo;
+  perform pg_temp.expect_state('undone after a manual change', 'APPROVED_WAITING', 1, t0 - interval '10 days');
+
+  -- So does another touchpoint logged after the mark.
+  execute mark;
+  insert into interaction_logs (contact_id, interaction_type, interaction_date) values (a, 'CALL', t0 + interval '1 hour');
+  update contacts set last_interaction_date = t0 + interval '1 hour';
+  execute undo;
+  perform pg_temp.expect_state('undone after another touchpoint', 'APPROVED_WAITING', 2, t0 + interval '1 hour');
+  delete from interaction_logs where interaction_date = t0 + interval '1 hour';
+
+  -- Two drafts marked an hour apart, undone oldest first.
+  update contacts set last_interaction_date = manual;
+  execute mark;
+  update interaction_logs set interaction_date = t0 - interval '1 hour' where message_queue_id = d1;
+  update contacts set last_interaction_date = t0 - interval '1 hour';
+  perform mark_draft_sent(d2);
+  execute undo;
+  perform pg_temp.expect_state('older of two marks undone', 'APPROVED_WAITING', 2, t0);
+  perform undo_mark_draft_sent(d2);
+  perform pg_temp.expect_state('both marks undone', 'APPROVED_WAITING', 1, manual);
+
+  -- Without its log there is nothing to undo, and the draft stays sent.
+  execute mark;
+  delete from interaction_logs where message_queue_id = d1;
+  perform pg_temp.expect_error(undo, 'The contact log for this draft was already deleted%');
+  perform pg_temp.expect_state('undo refused without a log', 'SENT', 1, t0);
+
+  -- Deleting a sent draft keeps the contact log.
+  perform mark_draft_sent(d2);
+  delete from message_queue where id = d2;
+  perform pg_temp.expect_state('second draft deleted', 'SENT', 2, t0);
+
+  update message_queue set status = 'APPROVED_WAITING', actual_sent_time = null where id = d1;
+end $$;
+
+-- Nobody else can mark or undo user A's draft, approved or sent.
+create function pg_temp.expect_only_a_can(statement text, refusal text) returns void language plpgsql as $$
+begin
+  truncate baseline;
+  insert into baseline select * from pg_temp.rows_of_a();
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', true);
+  perform set_config('role', 'authenticated', true);
+  perform pg_temp.expect_error(statement, refusal);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform pg_temp.expect_error(statement, refusal);
+  perform set_config('role', 'anon', true);
+  perform pg_temp.expect_error(statement, 'permission denied for function%');
+  perform set_config('role', 'none', true);
+  if exists (select * from pg_temp.rows_of_a() except select * from baseline) then
+    raise exception 'RLS smoke test FAILED: a refused call changed user A''s rows: %', statement;
+  end if;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  perform set_config('role', 'authenticated', true);
+  execute statement;
+  perform set_config('role', 'none', true);
+end $$;
+reset role;
+select pg_temp.expect_only_a_can($$select mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
+  'Draft is unavailable%') \g /dev/null
+select pg_temp.expect_only_a_can($$select undo_mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
+  'Draft is unavailable%') \g /dev/null
+
+do $$ begin raise notice 'RLS smoke test passed'; end $$;

@@ -1,5 +1,6 @@
--- Every public table must have row-level security enabled, and every public
--- view must run with the caller's rights. Run after schema.sql alone and again
+-- Every public table must have row-level security enabled, every public view
+-- must run with the caller's rights, and every public function must fix its
+-- search_path and be closed to anon. Run after schema.sql alone and again
 -- after the migrations, so a regression in either one fails.
 \set ON_ERROR_STOP on
 do $$
@@ -18,5 +19,26 @@ begin
     and not coalesce('security_invoker=true' = any(c.reloptions), false);
   if bad is not null then
     raise exception 'Catalog check FAILED: views without security_invoker: %', bad;
+  end if;
+
+  select string_agg(p.proname, ', ') into bad
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public'
+    and not exists (select 1 from pg_depend d
+      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+    and not exists (select 1 from unnest(p.proconfig) s where s like 'search_path=%');
+  if bad is not null then
+    raise exception 'Catalog check FAILED: functions without a fixed search_path: %', bad;
+  end if;
+
+  -- Trigger functions cannot be called directly.
+  select string_agg(p.proname, ', ') into bad
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.prorettype <> 'trigger'::regtype
+    and not exists (select 1 from pg_depend d
+      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+    and has_function_privilege('anon', p.oid, 'execute');
+  if bad is not null then
+    raise exception 'Catalog check FAILED: functions anon can execute: %', bad;
   end if;
 end $$;
