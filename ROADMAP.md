@@ -2,9 +2,9 @@
 
 What SocialSync is working on, in order. There are no dates: items move up as the ones before them land. Each item links its issue or pull request, where the acceptance criteria live.
 
-## Now: built and in review
+## Done: merged, not deployed yet
 
-All of this is open as a stack of pull requests that merge in order: [#9](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/9) → [#13](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/13) → [#15](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/15) → [#16](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/16) → [#17](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/17) → [#18](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/18) → [#37](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/37) → [#47](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/47). The last one contains the others and was tested as a whole. An issue closes when its fix reaches the default branch.
+All of this is on the default branch. It was merged and tested as a whole in [#47](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/47).
 
 | Outcome | Tracked in | Done when |
 | --- | --- | --- |
