@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountSDK, EXPORT_ID_CHUNK_SIZE, EXPORT_PAGE_SIZE, EXPORT_TABLES } from './accountSDK';
 import { getUserId } from './supabase.service';
@@ -12,6 +14,8 @@ interface TableState {
   maxRows?: number;
   /** Simulate a page that comes back with neither data nor an error. */
   nullData?: boolean;
+  /** Runs after each page is read, to change the table between pages. */
+  afterPage?: (page: number) => void;
 }
 
 let tables: Record<string, TableState> = {};
@@ -20,7 +24,8 @@ const calls: {
   select?: unknown[];
   eq: [string, unknown][];
   in: [string, unknown[]][];
-  range?: [number, number];
+  gt?: [string, string];
+  limit?: number;
   order?: unknown[];
 }[] = [];
 
@@ -32,22 +37,28 @@ function builder(table: string) {
     eq: vi.fn((column: string, value: unknown) => { call.eq.push([column, value]); return chain; }),
     in: vi.fn((column: string, values: unknown[]) => { call.in.push([column, values]); return chain; }),
     order: vi.fn((...args: unknown[]) => { call.order = args; return chain; }),
-    range: vi.fn((from: number, to: number) => { call.range = [from, to]; return chain; }),
+    gt: vi.fn((column: string, value: string) => { call.gt = [column, value]; return chain; }),
+    limit: vi.fn((n: number) => { call.limit = n; return chain; }),
     then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
       const state = tables[table] ?? { rows: [] };
       if (state.error) return Promise.resolve({ data: null, error: state.error, count: null }).then(resolve, reject);
       // Apply the filters the way PostgREST would, so a row the SDK never asks
       // for can't come back.
-      const rows = state.rows.filter(
+      const matching = state.rows.filter(
         r => call.eq.every(([c, v]) => r[c] === v) && call.in.every(([c, vs]) => vs.includes(r[c]))
       );
-      const [from, to] = call.range ?? [0, rows.length - 1];
-      const end = Math.min(to + 1, from + (state.maxRows ?? Infinity));
-      return Promise.resolve({
-        data: state.nullData ? null : rows.slice(from, end),
+      const { gt } = call;
+      const rows = gt ? matching.filter(r => String(r[gt[0]]) > gt[1]) : matching;
+      const response = {
+        data: state.nullData ? null : rows.slice(0, Math.min(call.limit ?? Infinity, state.maxRows ?? Infinity)),
         error: null,
-        count: state.count === undefined ? rows.length : state.count,
-      }).then(resolve, reject);
+        // The reported count covers the filtered rows, so rows before the
+        // cursor aren't in it.
+        count: state.count == null ? (state.count === null ? null : rows.length)
+          : state.count - (matching.length - rows.length),
+      };
+      state.afterPage?.(calls.filter(c => c.table === table).length);
+      return Promise.resolve(response).then(resolve, reject);
     },
   };
   return chain;
@@ -67,6 +78,9 @@ vi.mock('@/utils/telemetry', () => ({
     trackError: vi.fn(),
   },
 }));
+
+/** The id a request starts after, and how many rows it asks for. */
+const pageOf = (call: (typeof calls)[number]) => [call.gt?.[1], call.limit];
 
 const BASE_TABLES = ['contacts', 'events', 'interaction_logs', 'message_queue', 'user_assets', 'user_preferences'];
 const VIEWS = ['upcoming_events_with_contacts', 'pending_review_messages', 'contact_health_dashboard'];
@@ -104,11 +118,44 @@ describe('AccountSDK.exportAll', () => {
     expect(new Set(calls.map(c => c.table))).toEqual(new Set(BASE_TABLES));
   });
 
-  it('never reads from the views, which skip row level security', async () => {
+  it('never reads from the views, which only repeat rows from the base tables', async () => {
     await AccountSDK.exportAll();
     const read = mockFrom.mock.calls.map(([t]) => t);
     for (const view of VIEWS) expect(read).not.toContain(view);
     expect(EXPORT_TABLES.map(t => t.table).sort()).toEqual([...BASE_TABLES].sort());
+  });
+
+  it('asks for an exact row count with every page', async () => {
+    await AccountSDK.exportAll();
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call.select).toEqual(['*', { count: 'exact' }]);
+  });
+
+  it('covers every table that database/schema.sql defines', () => {
+    const schema = readFileSync(path.resolve(__dirname, '../../../database/schema.sql'), 'utf8');
+    const defined = [...schema.matchAll(/^\s*create table (?:if not exists )?(?:public\.)?(\w+)/gim)].map(m => m[1]);
+    expect(defined.length).toBeGreaterThan(0);
+    expect(BASE_TABLES).toEqual(defined.sort());
+  });
+
+  it('neither skips nor repeats a row when the table changes between pages', async () => {
+    const row = (id: string) => ({ id, user_id: 'user-1' });
+    const ids = Array.from({ length: 1005 }, (_, i) => `a${String(i).padStart(5, '0')}`);
+    const state: TableState = {
+      rows: ids.map(row),
+      // One row already read goes away and another is added at the end: the
+      // total stays the same, so a count alone can't notice the shift.
+      afterPage: page => {
+        if (page === 1) state.rows = [...state.rows.slice(1), row('z')];
+      },
+    };
+    tables.user_assets = state;
+
+    const result = await AccountSDK.exportAll();
+
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.assets.map(r => r.id)).toEqual([...ids, 'z']);
   });
 
   const CONTACT_TABLES = ['events', 'interaction_logs', 'message_queue'];
@@ -179,7 +226,7 @@ describe('AccountSDK.exportAll', () => {
       [['contact_id', ids.slice(EXPORT_ID_CHUNK_SIZE, 2 * EXPORT_ID_CHUNK_SIZE)]],
       [['contact_id', ids.slice(2 * EXPORT_ID_CHUNK_SIZE)]],
     ]);
-    for (const call of eventCalls) expect(call.range).toEqual([0, EXPORT_PAGE_SIZE - 1]);
+    for (const call of eventCalls) expect(pageOf(call)).toEqual([undefined, EXPORT_PAGE_SIZE]);
   });
 
   it('pages within a chunk of contact ids', async () => {
@@ -194,10 +241,10 @@ describe('AccountSDK.exportAll', () => {
     if (!result.success) return;
     expect(result.data.events).toHaveLength(1200);
     const eventCalls = calls.filter(c => c.table === 'events');
-    expect(eventCalls.map(c => c.range)).toEqual([
-      [0, EXPORT_PAGE_SIZE - 1],
-      [500, 500 + EXPORT_PAGE_SIZE - 1],
-      [1000, 1000 + EXPORT_PAGE_SIZE - 1],
+    expect(eventCalls.map(pageOf)).toEqual([
+      [undefined, EXPORT_PAGE_SIZE],
+      ['e00499', EXPORT_PAGE_SIZE],
+      ['e00999', EXPORT_PAGE_SIZE],
     ]);
     for (const call of eventCalls) expect(call.in).toEqual([['contact_id', ['c1']]]);
   });
@@ -224,9 +271,9 @@ describe('AccountSDK.exportAll', () => {
     if (!result.success) return;
     expect(result.data.contacts).toHaveLength(EXPORT_PAGE_SIZE + 5);
     const contactCalls = calls.filter(c => c.table === 'contacts');
-    expect(contactCalls.map(c => c.range)).toEqual([
-      [0, EXPORT_PAGE_SIZE - 1],
-      [EXPORT_PAGE_SIZE, 2 * EXPORT_PAGE_SIZE - 1],
+    expect(contactCalls.map(pageOf)).toEqual([
+      [undefined, EXPORT_PAGE_SIZE],
+      ['c00999', EXPORT_PAGE_SIZE],
     ]);
     for (const call of contactCalls) expect(call.order).toEqual(['id', { ascending: true }]);
   });
@@ -242,10 +289,10 @@ describe('AccountSDK.exportAll', () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.assets).toEqual(tables.user_assets.rows);
-    expect(calls.filter(c => c.table === 'user_assets').map(c => c.range)).toEqual([
-      [0, EXPORT_PAGE_SIZE - 1],
-      [500, 500 + EXPORT_PAGE_SIZE - 1],
-      [1000, 1000 + EXPORT_PAGE_SIZE - 1],
+    expect(calls.filter(c => c.table === 'user_assets').map(pageOf)).toEqual([
+      [undefined, EXPORT_PAGE_SIZE],
+      ['a00499', EXPORT_PAGE_SIZE],
+      ['a00999', EXPORT_PAGE_SIZE],
     ]);
   });
 
@@ -257,9 +304,9 @@ describe('AccountSDK.exportAll', () => {
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.assets).toHaveLength(2 * EXPORT_PAGE_SIZE);
-    expect(calls.filter(c => c.table === 'user_assets').map(c => c.range)).toEqual([
-      [0, EXPORT_PAGE_SIZE - 1],
-      [EXPORT_PAGE_SIZE, 2 * EXPORT_PAGE_SIZE - 1],
+    expect(calls.filter(c => c.table === 'user_assets').map(pageOf)).toEqual([
+      [undefined, EXPORT_PAGE_SIZE],
+      ['a00999', EXPORT_PAGE_SIZE],
     ]);
   });
 
@@ -270,9 +317,9 @@ describe('AccountSDK.exportAll', () => {
 
     expect(result.success).toBe(false);
     expect(result.error?.message).toMatch(/user_assets: got 3 of 5/);
-    expect(calls.filter(c => c.table === 'user_assets').map(c => c.range)).toEqual([
-      [0, EXPORT_PAGE_SIZE - 1],
-      [3, 3 + EXPORT_PAGE_SIZE - 1],
+    expect(calls.filter(c => c.table === 'user_assets').map(pageOf)).toEqual([
+      [undefined, EXPORT_PAGE_SIZE],
+      ['a00002', EXPORT_PAGE_SIZE],
     ]);
   });
 

@@ -85,8 +85,10 @@ describe('useAccount', () => {
     expect(clicked[0].href).toBe('blob:export-1');
     expect(document.body.contains(clicked[0])).toBe(false);
 
+    // A slow save can still be reading the blob long after the click.
+    act(() => { vi.advanceTimersByTime(39_999); });
     expect(revokeObjectURL).not.toHaveBeenCalled();
-    act(() => { vi.runAllTimers(); });
+    act(() => { vi.advanceTimersByTime(1); });
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:export-1');
     expect(result.current.isExporting).toBe(false);
 

@@ -14,8 +14,8 @@ export function exportFileName(date: Date): string {
   return `socialsync-export-${format(date, 'yyyy-MM-dd')}.json`;
 }
 
-/** Long enough for the browser to start reading the blob before it's freed. */
-const REVOKE_DELAY_MS = 1000;
+/** Freeing the blob while it is still being saved cancels the download in some browsers. */
+const REVOKE_DELAY_MS = 40_000;
 
 function downloadJson(data: unknown, filename: string): void {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });

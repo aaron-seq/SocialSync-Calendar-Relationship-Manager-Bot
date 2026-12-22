@@ -1,9 +1,9 @@
 /**
  * Account-wide operations that span every table the user owns.
  *
- * Export reads base tables only. The views in database/schema.sql run with
- * the owner's privileges and skip row level security, so reading them could
- * return other users' rows.
+ * Export reads base tables only. The views in database/schema.sql run with the
+ * caller's rights (security_invoker), so row level security applies to them
+ * too, but they only repeat rows the base tables already give.
  */
 
 import { getSupabaseClient, getUserId } from './supabase.service';
@@ -47,7 +47,7 @@ export const EXPORT_ID_CHUNK_SIZE = 100;
 
 /**
  * Rows asked for per request. Matches the default PostgREST max-rows; a lower
- * server cap still works because paging advances by the rows returned.
+ * server cap still works because each page starts after the last row returned.
  */
 export const EXPORT_PAGE_SIZE = 1000;
 
@@ -114,37 +114,37 @@ export class AccountSDK {
   }
 
   /**
-   * Read every row matching `filter`, page by page, and check the total
-   * against the count the server reports.
+   * Read every row matching `filter`, page by page. Each page starts after the
+   * last id read rather than at an offset, so rows added or removed meanwhile
+   * can't shift the others and make a page skip or repeat one.
    */
   private static async readAll(table: string, filter: Filter): Promise<Row[]> {
     const rows: Row[] = [];
-    let expected: number | null = null;
+    let lastId: string | null = null;
 
-    // Advance by what actually came back, not by the page size asked for:
-    // the server's max-rows may be lower. Stop once the reported count is
-    // reached or a page comes back empty.
-    while (expected === null || rows.length < expected) {
-      const from = rows.length;
+    for (;;) {
       const query = this.client.from(table).select('*', { count: 'exact' });
       const filtered = 'eq' in filter ? query.eq(filter.column, filter.eq) : query.in(filter.column, filter.in);
-      const { data, error, count } = await filtered
+      const remaining = lastId === null ? filtered : filtered.gt('id', lastId);
+      const { data, error, count } = await remaining
         .order('id', { ascending: true })
-        .range(from, from + EXPORT_PAGE_SIZE - 1);
+        .limit(EXPORT_PAGE_SIZE);
 
       if (error) throw new Error(`Could not read ${table}: ${error.message}`);
       if (!data) throw new Error(`Could not read ${table}: the server returned no data`);
       // count: 'exact' is always requested, so a missing count means the
       // truncation check below can't be trusted.
       if (count == null) throw new Error(`Could not read ${table}: the server did not report a row count`);
-      if (expected === null) expected = count;
-      if (data.length === 0) break;
-      rows.push(...(data as Row[]));
-    }
 
-    if (rows.length !== expected) {
-      throw new Error(`Could not read all of ${table}: got ${rows.length} of ${expected} rows`);
+      // The count covers this page and everything after it. A page shorter
+      // than that is normal: the server's max-rows may be below the page size.
+      const total = rows.length + count;
+      rows.push(...(data as Row[]));
+      if (data.length >= count) return rows;
+      if (data.length === 0) {
+        throw new Error(`Could not read all of ${table}: got ${rows.length} of ${total} rows`);
+      }
+      lastId = (data[data.length - 1] as Row).id as string;
     }
-    return rows;
   }
 }
