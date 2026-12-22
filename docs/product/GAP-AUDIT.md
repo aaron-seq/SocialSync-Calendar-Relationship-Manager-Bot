@@ -13,7 +13,7 @@ The baseline for this audit is draft [PR #9](https://github.com/aaron-seq/Social
 | GAP-02 | Calendar deletion reports success when only reads run | Verified with real Calendar, event hook and SDK using HTTP fixtures. The event remains visible. [#11](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/11) |
 | GAP-03 | Failed forms close and cleared optional fields stay set | Verified with delayed and rejected submissions and observed PATCH fields. [#12](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/12) |
 
-The current API guide and frontend architecture describe the supported paths. The older root architecture contains historical names. Reading it did not establish production behavior. Calendar filtering, recurring reminder deduplication, and handling of empty versus failed loads were code review leads outside this milestone. [#11](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/11)
+The current API guide and frontend architecture describe the supported paths. Calendar filtering, recurring reminder deduplication, and handling of empty versus failed loads were code review leads outside this milestone. [#11](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/11)
 
 ## Landscape evidence
 

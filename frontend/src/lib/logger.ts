@@ -4,7 +4,7 @@
  * Provides consistent logging across the application with:
  * - Log levels (debug, info, warn, error)
  * - Structured context for searchability
- * - Environment-aware output (console in dev, could send to service in prod)
+ * - Environment-aware output (debug logs only in development)
  * 
  * Why structured logging:
  * - Enables filtering and searching in log aggregators
@@ -77,7 +77,6 @@ function log(level: LogLevel, message: string, context?: LogContext): void {
       break;
     case 'error':
       console.error(formatted);
-      // In production, could send to error tracking service here
       break;
   }
 }
@@ -121,33 +120,4 @@ export function startTimer(operation: string) {
       return duration;
     },
   };
-}
-
-/**
- * Wrap an async function with automatic error logging.
- * The error is re-thrown after logging.
- * 
- * Usage:
- * ```typescript
- * const safeFetch = withErrorLogging(fetchContacts, 'fetchContacts');
- * const result = await safeFetch();
- * ```
- */
-export function withErrorLogging<T extends (...args: unknown[]) => Promise<unknown>>(
-  fn: T,
-  operation: string
-): T {
-  return (async (...args: Parameters<T>) => {
-    try {
-      return await fn(...args);
-    } catch (error) {
-      const err = error as Error;
-      logger.error(`${operation} failed`, {
-        error: err.message,
-        stack: err.stack,
-        args: args.length > 0 ? args : undefined,
-      });
-      throw error;
-    }
-  }) as T;
 }

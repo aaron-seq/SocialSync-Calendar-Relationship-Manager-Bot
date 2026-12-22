@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
 import { isSupabaseConfigured } from '@/services/supabase.service';
-import type { Event, EventWithContact, SignificanceLevel } from '@/types';
+import type { Event, EventWithContact } from '@/types';
 
 // =============================================================================
 // UTILITIES
@@ -13,22 +13,6 @@ import type { Event, EventWithContact, SignificanceLevel } from '@/types';
 
 export function calculateDaysUntil(eventDate: string): number {
   return differenceInCalendarDays(parseISO(eventDate), new Date());
-}
-
-export function groupEventsByDate(events: EventWithContact[]): Record<string, EventWithContact[]> {
-  return events.reduce((acc, event) => {
-    const date = event.eventDate;
-    if (!acc[date]) acc[date] = [];
-    acc[date].push(event);
-    return acc;
-  }, {} as Record<string, EventWithContact[]>);
-}
-
-export function countBySignificance(events: EventWithContact[]): Record<SignificanceLevel, number> {
-  return events.reduce((acc, event) => {
-    acc[event.significanceLevel] = (acc[event.significanceLevel] || 0) + 1;
-    return acc;
-  }, {} as Record<SignificanceLevel, number>);
 }
 
 export function countByEventType(events: EventWithContact[]): Record<string, number> {
@@ -134,24 +118,5 @@ export function useEvents() {
     addEvent,
     updateEvent,
     deleteEvent
-  };
-}
-
-export function useSelectedEvent() {
-  const [selectedEvent, setSelectedEvent] = useState<EventWithContact | null>(null);
-  
-  const select = useCallback((event: EventWithContact) => {
-    telemetry.track('event.selected', { eventId: event.id });
-    setSelectedEvent(event);
-  }, []);
-  
-  const clear = useCallback(() => {
-    setSelectedEvent(null);
-  }, []);
-  
-  return {
-    selectedEvent,
-    select,
-    clear,
   };
 }

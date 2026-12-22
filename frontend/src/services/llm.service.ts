@@ -307,7 +307,7 @@ function generateFallback(
 // =============================================================================
 
 /**
- * Generate personalized draft content using local LLM.
+ * Generate personalized draft content with Groq.
  * Falls back to templates if the LLM is unavailable.
  */
 export async function generateDraftContent(
@@ -359,64 +359,6 @@ export async function generateDraftContent(
       content: fallback.content,
       rationale: `${fallback.rationale} (Error: ${err.message})`,
       success: true, // Still return content via fallback
-      error: err.message,
-      modelUsed: 'fallback-template',
-    };
-  }
-}
-
-/**
- * Generate draft content with a custom context string instead of an Event object.
- * Useful for ad-hoc messages without a formal event.
- */
-export async function generateDraftWithContext(
-  contact: Contact,
-  context: string,
-  options?: LLMConfig
-): Promise<DraftGenerationResult> {
-  const timer = startTimer('llm.generateDraftWithContext');
-  const config: Required<LLMConfig> = { ...DEFAULT_CONFIG, ...options };
-
-  logger.info('Generating draft with custom context', {
-    contactId: contact.id,
-    contactName: contact.fullName,
-    context,
-    model: config.model,
-  });
-
-  try {
-    if (!isLLMConfigured(config.apiKey)) {
-      const name = contact.nickname || contact.fullName.split(' ')[0];
-      return {
-        content: `Hey ${name}! ${context ? `Re: ${context} - ` : ''}Just wanted to reach out and see how you're doing!`,
-        rationale: 'Fallback template: Custom context message (LLM unavailable).',
-        success: true,
-        modelUsed: 'fallback-template',
-      };
-    }
-
-    const prompt = buildPrompt(contact, null, context);
-    const response = await callGroq(prompt, config);
-    const parsed = parseResponse(response);
-
-    timer.end();
-
-    return {
-      content: parsed.message,
-      rationale: parsed.rationale,
-      success: true,
-      modelUsed: config.model,
-    };
-  } catch (error) {
-    const err = error as Error;
-    logger.error('Failed to generate draft with context', { error: err.message });
-    timer.end();
-
-    const name = contact.nickname || contact.fullName.split(' ')[0];
-    return {
-      content: `Hey ${name}! Just wanted to reach out and say hi!`,
-      rationale: `Fallback template (Error: ${err.message})`,
-      success: true,
       error: err.message,
       modelUsed: 'fallback-template',
     };

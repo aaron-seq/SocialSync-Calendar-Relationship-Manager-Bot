@@ -1,13 +1,12 @@
 /**
  * Unit Tests: LLM Service
  * 
- * Tests the local LLM integration service with mocked Ollama responses.
+ * Tests the Groq-backed LLM service with mocked Groq responses.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   generateDraftContent,
-  generateDraftWithContext,
   buildPrompt,
   isLLMConfigured
 } from '@/services/llm.service';
@@ -101,7 +100,7 @@ describe('isLLMConfigured', () => {
 });
 
 // =============================================================================
-// TESTS: generateDraftContent (with mocked Ollama)
+// TESTS: generateDraftContent (with mocked Groq)
 // =============================================================================
 
 describe('generateDraftContent', () => {
@@ -179,31 +178,5 @@ describe('generateDraftContent', () => {
     expect(result.success).toBe(true);
     expect(result.content).toContain('Pri');
     expect(result.content.toLowerCase()).toContain('caught up');
-  });
-});
-
-// =============================================================================
-// TESTS: generateDraftWithContext
-// =============================================================================
-
-describe('generateDraftWithContext', () => {
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn());
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it('should generate draft with custom context', async () => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Connection refused'));
-
-    const result = await generateDraftWithContext(mockContact, 'Congrats on finishing the marathon!', {
-      apiKey: 'gsk_test',
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.content).toContain('Pri');
-    expect(result.modelUsed).toBe('fallback-template');
   });
 });
