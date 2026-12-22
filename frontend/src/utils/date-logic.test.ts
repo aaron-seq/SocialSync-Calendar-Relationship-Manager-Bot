@@ -68,6 +68,18 @@ describe('expandRecurringEvents', () => {
     );
   });
 
+  it('keeps weekly events on their weekday after the clocks go back', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    try {
+      const event = { ...mockEvent, eventDate: '2026-07-06', recurrenceRule: 'WEEKLY' } as const;
+      const instances = expandRecurringEvents([event], new Date(2026, 10, 1), new Date(2026, 10, 30));
+
+      expect(localDates(instances)).toEqual(['2026-11-02', '2026-11-09', '2026-11-16', '2026-11-23', '2026-11-30']);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('finds weekly occurrences more than 1,000 weeks after the anchor', () => {
     const event = { ...mockEvent, eventDate: '2000-01-01', recurrenceRule: 'WEEKLY' } as const;
     const instances = expandRecurringEvents([event], new Date(2026, 0, 1), new Date(2026, 0, 31));
