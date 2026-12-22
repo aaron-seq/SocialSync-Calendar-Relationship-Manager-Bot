@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { InteractionTimeline } from '@/components/contacts/interaction-timeline';
 import type { InteractionLog } from '@/types';
@@ -41,5 +41,20 @@ describe('InteractionTimeline', () => {
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     rerender(<InteractionTimeline logs={[]} error="offline" onDelete={vi.fn()} />);
     expect(screen.getByRole('alert')).toHaveTextContent('offline');
+  });
+});
+
+describe('InteractionTimeline while deleting', () => {
+  it('disables the trash buttons until the delete settles, so a second click does nothing', async () => {
+    let finish!: () => void;
+    const onDelete = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    render(<InteractionTimeline logs={logs} onDelete={onDelete} />);
+    const trash = screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' });
+    fireEvent.click(trash);
+    expect(trash).toBeDisabled();
+    fireEvent.click(trash);
+    expect(onDelete).toHaveBeenCalledOnce();
+    await act(async () => { finish(); });
+    expect(trash).toBeEnabled();
   });
 });

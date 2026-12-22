@@ -5,7 +5,7 @@ import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { ContactsSDK } from '@/services/contactsSDK';
 import type { Contact } from '@/types';
 
-vi.mock('@/services/contactsSDK', () => ({ ContactsSDK: { getContacts: vi.fn() } }));
+vi.mock('@/services/contactsSDK', () => ({ ContactsSDK: { getContacts: vi.fn(), deleteContact: vi.fn() } }));
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 
 const person = (fullName: string, daysAgo: number | null): Contact => ({
@@ -68,5 +68,35 @@ it('keeps the list and reports the error when a background refetch fails', async
   vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [person('Ann', 1)], error: null });
   await act(async () => { await result.current.refetch(); });
   expect(result.current.error).toBeNull();
+  expect(result.current.contacts).toHaveLength(1);
+});
+
+it('shows loading, not an empty list, while retrying a failed first load', async () => {
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: false, data: null, error: new Error('down') });
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.error).toBe('down'));
+
+  vi.mocked(ContactsSDK.getContacts).mockReturnValue(new Promise(() => {}));
+  act(() => { void result.current.refetch(); });
+  expect(result.current.isLoading).toBe(true);
+});
+
+it('drops a deleted contact from the list even when the refresh after it fails', async () => {
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValueOnce({ success: true, data: [person('Ann', 1), person('Ben', 2)], error: null });
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: false, data: null, error: new Error('offline') });
+  vi.mocked(ContactsSDK.deleteContact).mockResolvedValue({ success: true, data: undefined, error: null });
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.contacts).toHaveLength(2));
+
+  await act(async () => { await result.current.deleteContact('Ben'); });
+  expect(result.current.contacts.map(c => c.fullName)).toEqual(['Ann']);
+});
+
+it('keeps the contact and rejects when the delete fails', async () => {
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [person('Ann', 1)], error: null });
+  vi.mocked(ContactsSDK.deleteContact).mockResolvedValue({ success: false, data: null, error: new Error('denied') });
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.contacts).toHaveLength(1));
+  await act(async () => { await expect(result.current.deleteContact('Ann')).rejects.toThrow('denied'); });
   expect(result.current.contacts).toHaveLength(1);
 });

@@ -35,11 +35,11 @@ Inserts a log (date defaults to now, blank summary stored as null), then sets `l
 
 - **Returns**: `Promise<SDKResponse<InteractionLog>>`
 
-### `remove(id: string)`
+### `remove(id: string, { restoreTo? })`
 
-Deletes one log (failing unless exactly one row was deleted) and recomputes `last_interaction_date` from the remaining touchpoints, or sets it to null when none are left.
+Updates the contact, then deletes the log, and puts the contact's date back if the delete fails, so a failed removal can be retried. `last_interaction_date` changes only when it came from this log: it is recomputed from the remaining touchpoints, or set to null when none are left. A date that is later, or that came from anywhere else, is never moved back. `restoreTo` (the date from before the log) makes it an undo: the newer of that date and the remaining touchpoints is restored.
 
-- **Returns**: `Promise<SDKResponse<void>>`
+- **Returns**: `Promise<SDKResponse<{ contactId, interactionDate }>>` for the removed log
 
 ## 2. EventsSDK (`src/services/eventsSDK.ts`)
 

@@ -2,6 +2,7 @@
  * "Recent contact" timeline: the last few logs for one contact, newest first,
  * each with a delete button.
  */
+import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Trash2 } from 'lucide-react';
 import { interactionTypeLabel, platformLabel } from '@/utils/interaction-labels';
@@ -11,10 +12,22 @@ interface InteractionTimelineProps {
   logs: InteractionLog[];
   isLoading?: boolean;
   error?: string | null;
-  onDelete: (id: string) => void;
+  /** The trash buttons stay disabled until this settles. */
+  onDelete: (id: string) => void | Promise<void>;
 }
 
 export function InteractionTimeline({ logs, isLoading = false, error = null, onDelete }: InteractionTimelineProps) {
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleDelete = async (id: string) => {
+    setIsDeleting(true);
+    try {
+      await onDelete(id);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
       <h4 className="text-xs font-medium text-moon-dust uppercase tracking-wider">Recent contact</h4>
@@ -43,8 +56,9 @@ export function InteractionTimeline({ logs, isLoading = false, error = null, onD
                 <button
                   type="button"
                   aria-label={`Delete ${label} on ${date}`}
-                  onClick={() => onDelete(log.id)}
-                  className="p-1.5 rounded-lg text-moon-dust hover:text-toxic-rose hover:bg-toxic-rose/10 transition-colors"
+                  disabled={isDeleting}
+                  onClick={() => { void handleDelete(log.id); }}
+                  className="p-1.5 rounded-lg text-moon-dust hover:text-toxic-rose hover:bg-toxic-rose/10 transition-colors disabled:opacity-50"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
