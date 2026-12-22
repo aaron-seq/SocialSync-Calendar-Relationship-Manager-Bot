@@ -6,6 +6,7 @@ import type { DraftWithContext } from '@/types';
 
 vi.mock('@/services/messagesSDK', () => ({ MessagesSDK: {
   getPendingDrafts: vi.fn(), approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(),
+  markSent: vi.fn(), undoMarkSent: vi.fn(),
 } }));
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 
@@ -39,6 +40,8 @@ it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>
   ['approveDraft', bloc => bloc.approveDraft(draft)],
   ['updateDraft', bloc => bloc.updateDraft(draft.id, 'New text')],
   ['rejectDraft', bloc => bloc.rejectDraft(draft.id)],
+  ['markSent', bloc => bloc.markSent(draft.id)],
+  ['undoMarkSent', bloc => bloc.undoMarkSent(draft.id)],
 ])(
   'reloads the queue when %s fails, so it shows the real state', async (action, run) => {
     // The first load shows the draft; by the time the action runs it is gone.
@@ -53,3 +56,17 @@ it.each<[keyof typeof MessagesSDK & keyof Bloc, (bloc: Bloc) => Promise<unknown>
     });
     await waitFor(() => expect(result.current.drafts).toHaveLength(0));
   });
+
+it('takes a draft marked as sent out of the queue, and puts it back on undo', async () => {
+  vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValue({ success: true, data: [draft], error: null });
+  vi.mocked(MessagesSDK.markSent).mockResolvedValue({ success: true, data: undefined, error: null });
+  vi.mocked(MessagesSDK.undoMarkSent).mockResolvedValue({ success: true, data: undefined, error: null });
+  const { result } = renderHook(() => useMessages());
+  await waitFor(() => expect(result.current.drafts).toHaveLength(1));
+  await act(async () => { await result.current.markSent(draft.id); });
+  expect(MessagesSDK.markSent).toHaveBeenCalledWith(draft.id);
+  expect(result.current.drafts).toHaveLength(0);
+  await act(async () => { await result.current.undoMarkSent(draft.id); });
+  expect(MessagesSDK.undoMarkSent).toHaveBeenCalledWith(draft.id);
+  expect(result.current.drafts).toEqual([draft]);
+});

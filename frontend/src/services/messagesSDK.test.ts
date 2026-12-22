@@ -236,3 +236,48 @@ describe('MessagesSDK queue transitions', () => {
     expect(row.status).toBe('CANCELLED');
   });
 });
+
+describe('MessagesSDK mark as sent', () => {
+  // Stands in for the two database functions; database/tests/rls-smoke.sql tests the real ones.
+  let status: MessageStatus;
+  let calls: { path: string; body: unknown }[];
+  beforeEach(() => {
+    status = 'APPROVED_WAITING';
+    calls = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      calls.push({ path, body: JSON.parse(String(init?.body)) });
+      const [from, to] = path.endsWith('/undo_mark_draft_sent')
+        ? ['SENT', 'APPROVED_WAITING'] as const : ['APPROVED_WAITING', 'SENT'] as const;
+      if (status !== from) return json({ code: 'P0001', message: 'Draft is unavailable. Refresh the queue.' }, 400);
+      status = to;
+      return new Response(null, { status: 204 });
+    }));
+  });
+
+  it('marks an approved draft with one database call, and undoes it with another', async () => {
+    expect(await MessagesSDK.markSent('draft-1')).toEqual({ success: true, data: undefined, error: null });
+    expect(status).toBe('SENT');
+    expect(await MessagesSDK.undoMarkSent('draft-1')).toEqual({ success: true, data: undefined, error: null });
+    expect(status).toBe('APPROVED_WAITING');
+    expect(calls).toEqual([
+      { path: '/rest/v1/rpc/mark_draft_sent', body: { draft_id: 'draft-1' } },
+      { path: '/rest/v1/rpc/undo_mark_draft_sent', body: { draft_id: 'draft-1' } },
+    ]);
+  });
+
+  it.each(['WAITING_FOR_REVIEW', 'SENT', 'CANCELLED', 'FAILED', 'PENDING_GENERATION'] as const)(
+    'reports the refusal for a %s draft', async from => {
+      status = from;
+      const result = await MessagesSDK.markSent('draft-1');
+      expect(result.success).toBe(false);
+      expect(result.error?.message).toBe('Draft is unavailable. Refresh the queue.');
+      expect(status).toBe(from);
+    });
+
+  it('reports a refused undo', async () => {
+    const result = await MessagesSDK.undoMarkSent('draft-1');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toBe('Draft is unavailable. Refresh the queue.');
+  });
+});

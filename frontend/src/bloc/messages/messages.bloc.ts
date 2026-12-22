@@ -135,6 +135,29 @@ export function useMessages() {
     }
   }, [fetchDrafts]);
 
+  // The contact changes too; contact lists refetch through their own realtime channel.
+  const markSent = useCallback(async (id: string) => {
+    const result = await MessagesSDK.markSent(id);
+    if (result.success) {
+      setState(prev => ({
+        ...prev,
+        drafts: prev.drafts.filter(d => d.id !== id)
+      }));
+      return true;
+    } else {
+      fetchDrafts();
+      throw result.error;
+    }
+  }, [fetchDrafts]);
+
+  const undoMarkSent = useCallback(async (id: string) => {
+    const result = await MessagesSDK.undoMarkSent(id);
+    // Either way the queue is reloaded: on success the draft is back in it.
+    fetchDrafts();
+    if (!result.success) throw result.error;
+    return true;
+  }, [fetchDrafts]);
+
   const generateDraft = useCallback(async (contactId: string) => {
     setState(prev => ({ ...prev, isGenerating: true }));
     try {
@@ -167,6 +190,8 @@ export function useMessages() {
     approveDraft,
     updateDraft,
     rejectDraft,
+    markSent,
+    undoMarkSent,
     generateDraft
   };
 }

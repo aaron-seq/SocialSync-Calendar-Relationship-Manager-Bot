@@ -66,3 +66,29 @@ it('reviews, edits twice, reapproves, and cancels through /review and the real B
   expect(patches).toHaveLength(5);
   expect(within(screen.getByText('No drafts yet').parentElement!).getByText(/Generate a draft/)).toBeInTheDocument();
 });
+
+it('marks an approved draft as sent and undoes it through /review and the real BLoC/SDK', async () => {
+  const row = {
+    id: 'draft-1', contact_id: 'contact-1', status: 'APPROVED_WAITING', generated_content: 'Approved message',
+    updated_at: '2026-12-01T09:30:00.000001+00:00', contacts: { full_name: 'Alex', health_score: 80 }, events: null,
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const path = new URL(String(input)).pathname;
+    if (path.includes('/rpc/')) {
+      row.status = path.endsWith('/rpc/mark_draft_sent') ? 'SENT' : 'APPROVED_WAITING';
+      return new Response(null, { status: 204 });
+    }
+    return new Response(JSON.stringify(row.status === 'SENT' ? [] : [row]), {
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }));
+
+  render(<MemoryRouter><ReviewQueue /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Mark as sent' }));
+  const undo = await screen.findByRole('button', { name: 'Undo' });
+  expect(row.status).toBe('SENT');
+  await waitFor(() => expect(screen.queryByText('Approved message')).not.toBeInTheDocument());
+  fireEvent.click(undo);
+  expect(await screen.findByText('Approved message')).toBeInTheDocument();
+  expect(row.status).toBe('APPROVED_WAITING');
+});

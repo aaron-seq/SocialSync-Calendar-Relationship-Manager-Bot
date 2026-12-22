@@ -229,6 +229,36 @@ export class MessagesSDK {
     });
   }
 
+  /**
+   * Record that the user sent an approved draft themselves (the app sends
+   * nothing). The database function also logs the contact, all or nothing.
+   */
+  static async markSent(draftId: string): Promise<SDKResponse<void>> {
+    return this.callDraftFunction('mark_draft_sent', draftId);
+  }
+
+  /** Undo markSent: back to approved, without the contact log it made. */
+  static async undoMarkSent(draftId: string): Promise<SDKResponse<void>> {
+    return this.callDraftFunction('undo_mark_draft_sent', draftId);
+  }
+
+  /** Both functions raise an error when they change nothing. */
+  private static async callDraftFunction(
+    name: 'mark_draft_sent' | 'undo_mark_draft_sent',
+    draftId: string,
+  ): Promise<SDKResponse<void>> {
+    return telemetry.measure(`MessagesSDK.${name}`, async () => {
+      try {
+        const { error } = await this.client.rpc(name, { draft_id: draftId });
+        if (error) throw error;
+        return { success: true, data: undefined, error: null };
+      } catch (err) {
+        telemetry.trackError(err as Error, `MessagesSDK.${name}`);
+        return { success: false, data: null, error: err as Error };
+      }
+    });
+  }
+
   // --- Mappers ---
 
   private static mapDatabaseToDraft(row: any): Draft {
