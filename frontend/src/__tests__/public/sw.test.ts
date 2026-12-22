@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type WorkerEvent = {
@@ -9,9 +7,10 @@ type WorkerEvent = {
 };
 type Listener = (event: WorkerEvent) => void;
 
-const source = readFileSync(path.resolve(__dirname, '../../../public/sw.js'), 'utf8');
+// Imported, not evaluated from a string, so v8 can attribute coverage to the file.
+const workerPath = '../../../public/sw.js';
 
-function loadWorker() {
+async function loadWorker() {
   const listeners: Record<string, Listener> = {};
   const cache = { put: vi.fn(), addAll: vi.fn().mockResolvedValue(undefined) };
   const caches = {
@@ -27,7 +26,10 @@ function loadWorker() {
     skipWaiting: vi.fn().mockResolvedValue(undefined),
     clients: { claim: vi.fn().mockResolvedValue(undefined) },
   };
-  new Function('self', 'caches', source)(self, caches);
+  vi.stubGlobal('self', self);
+  vi.stubGlobal('caches', caches);
+  vi.resetModules();
+  await import(/* @vite-ignore */ workerPath);
   return { listeners, caches, cache, self };
 }
 
@@ -37,7 +39,7 @@ function fakeResponse(ok: boolean, type = 'basic') {
 }
 
 async function runFetch(url: string, response: unknown, method = 'GET') {
-  const worker = loadWorker();
+  const worker = await loadWorker();
   vi.stubGlobal('fetch', vi.fn().mockImplementation(() =>
     response instanceof Error ? Promise.reject(response) : Promise.resolve(response)));
   const respondWith = vi.fn();
@@ -85,7 +87,7 @@ describe('service worker caching', () => {
   });
 
   it('precaches the app shell on install and activates at once', async () => {
-    const { listeners, cache, self } = loadWorker();
+    const { listeners, cache, self } = await loadWorker();
     let pending: Promise<unknown> = Promise.resolve();
     listeners.install({ waitUntil: (p) => { pending = p; } });
     await pending;
@@ -94,7 +96,7 @@ describe('service worker caching', () => {
   });
 
   it('deletes the old v1 cache on activate and takes control of open tabs', async () => {
-    const { listeners, caches, self } = loadWorker();
+    const { listeners, caches, self } = await loadWorker();
     let pending: Promise<unknown> = Promise.resolve();
     listeners.activate({ waitUntil: (p) => { pending = p; } });
     await pending;
