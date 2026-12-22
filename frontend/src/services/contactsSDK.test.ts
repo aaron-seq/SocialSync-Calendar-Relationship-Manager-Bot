@@ -76,6 +76,9 @@ describe('ContactsSDK', () => {
       expect(result.data![0].fullName).toBe('John Doe');
       expect(result.data![0].healthScore).toBeDefined();
       expect(mockFrom).toHaveBeenCalledWith('contacts');
+      // Stable name order from the database; urgency sorting happens in the bloc.
+      expect(mockQueryChain.order).toHaveBeenCalledWith('full_name', { ascending: true });
+      expect(mockQueryChain.order).not.toHaveBeenCalledWith('health_score', expect.anything());
     });
 
     it('should handle errors gracefully', async () => {

@@ -2,6 +2,23 @@ import type { Contact } from '@/types';
 import { differenceInDays, parseISO } from 'date-fns';
 
 /**
+ * Ideal days between contacts for an intimacy level (1-10). A missing or zero
+ * level counts as 5. The score stays at 100 while days since last contact is
+ * at most this value: 1 -> 54.5, 5 -> 32.5, 10 -> 5 (never below 2).
+ */
+export function idealFrequencyDays(intimacy: number): number {
+  return Math.max(2, 60 - ((intimacy || 5) * 5.5));
+}
+
+/**
+ * Whole days between contacts: the last day on which the health score is
+ * still 100. Used for due dates and the frequency label.
+ */
+export function cadenceDays(intimacy: number): number {
+  return Math.floor(idealFrequencyDays(intimacy));
+}
+
+/**
  * Calculates relationship health score (0-100) based on interaction history.
  * 
  * Logic:
@@ -10,17 +27,12 @@ import { differenceInDays, parseISO } from 'date-fns';
  * - Higher intimacy levels decay faster (require more frequent contact)
  * - Penalties for "ghosting" or missed scheduled events (not implemented yet)
  */
-export function calculateHealthScore(contact: Contact): number {
+export function calculateHealthScore(contact: Contact, now: Date = new Date()): number {
   if (!contact.lastInteractionDate) return 50; // Neutral start
   
-  const daysSince = differenceInDays(new Date(), parseISO(contact.lastInteractionDate));
+  const daysSince = differenceInDays(now, parseISO(contact.lastInteractionDate));
   const intimacy = contact.intimacyLevel || 5;
-  
-  // Ideal frequency in days based on intimacy (1-10)
-  // 10 (Partner) -> 2 days
-  // 5 (Friend) -> 14 days
-  // 1 (Acquaintance) -> 60 days
-  const idealFrequency = Math.max(2, 60 - (intimacy * 5.5)); 
+  const idealFrequency = idealFrequencyDays(intimacy);
   
   if (daysSince <= idealFrequency) return 100;
   
@@ -35,8 +47,8 @@ export function calculateHealthScore(contact: Contact): number {
  * Calculates risk of ghosting (0.0 - 1.0).
  * High score = high risk that the contact is ghosting the user.
  */
-export function calculateGhostingRisk(contact: Contact): number {
-  const health = calculateHealthScore(contact);
+export function calculateGhostingRisk(contact: Contact, now: Date = new Date()): number {
+  const health = calculateHealthScore(contact, now);
   
   // Inverse of health, but weighted
   let risk = (100 - health) / 100;
@@ -61,14 +73,11 @@ export function suggestAutoPolicy(intimacy: number): 'ALWAYS_REVIEW' | 'AUTO_SEN
 }
 
 /**
- * Returns the recommended contact frequency description.
+ * Describes the contact frequency the health score expects, in the same
+ * whole days the cadence uses (e.g. intimacy 5 -> "About every 32 days").
  */
 export function getFrequencyDescription(intimacy: number): string {
-  if (intimacy >= 9) return 'Daily or every few days';
-  if (intimacy >= 7) return 'Weekly';
-  if (intimacy >= 5) return 'Every 2 weeks';
-  if (intimacy >= 3) return 'Monthly';
-  return 'Quarterly';
+  return `About every ${cadenceDays(intimacy)} days`;
 }
 
 /**

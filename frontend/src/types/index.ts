@@ -185,11 +185,23 @@ export interface Draft {
  * Interaction log for AI context memory.
  * Maps to the `interaction_logs` table in Supabase.
  */
+export type InteractionType =
+  | 'MESSAGE_SENT'
+  | 'MESSAGE_RECEIVED'
+  | 'CALL'
+  | 'VIDEO_CALL'
+  | 'MEETING'
+  | 'GIFT_SENT'
+  | 'GIFT_RECEIVED'
+  | 'NOTE';
+
+export type InteractionPlatform = Channel | 'IN_PERSON' | 'PHONE' | 'VIDEO';
+
 export interface InteractionLog {
   id: string;
   contactId: string;
   
-  interactionType: 'MESSAGE_SENT' | 'MESSAGE_RECEIVED' | 'CALL' | 'VIDEO_CALL' | 'MEETING' | 'GIFT_SENT' | 'GIFT_RECEIVED' | 'NOTE';
+  interactionType: InteractionType;
   
   summary?: string;
   topics?: string[];
@@ -198,7 +210,7 @@ export interface InteractionLog {
   sentimentScore?: number; // -1 to 1
   emotionalTone?: string;
   
-  platform?: Channel | 'IN_PERSON' | 'PHONE' | 'VIDEO';
+  platform?: InteractionPlatform;
   interactionDate: string;
   createdAt: string;
 }

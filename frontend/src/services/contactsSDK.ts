@@ -22,7 +22,9 @@ export class ContactsSDK {
         const { data, error } = await this.client
           .from('contacts')
           .select('*')
-          .order('health_score', { ascending: true }); // Prioritize low health
+          // Stable name order; the contacts bloc sorts by urgency from the
+          // recomputed values (the stored health_score can be stale).
+          .order('full_name', { ascending: true });
 
         if (error) throw error;
 
@@ -122,46 +124,6 @@ export class ContactsSDK {
         const error = err as Error;
         telemetry.trackError(error, 'ContactsSDK.deleteContact');
         return { success: false, data: null, error };
-      }
-    });
-  }
-
-  /**
-   * Log an interaction and update the contact's last_interaction_date.
-   */
-  static async updateInteraction(
-    contactId: string, 
-    date: Date, 
-    type: string
-  ): Promise<SDKResponse<void>> {
-    return telemetry.measure('ContactsSDK.updateInteraction', async () => {
-      try {
-        // 1. Log interaction
-        const { error: logError } = await this.client
-          .from('interaction_logs')
-          .insert({
-            contact_id: contactId,
-            interaction_date: date.toISOString(),
-            interaction_type: type
-          });
-
-        if (logError) throw logError;
-
-        // 2. Update contact last interaction
-        // healthScore is recalculated from this date when contacts are read
-        const { error: updateError } = await this.client
-          .from('contacts')
-          .update({ 
-            last_interaction_date: date.toISOString(),
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', contactId);
-
-        if (updateError) throw updateError;
-
-        return { success: true, data: undefined, error: null };
-      } catch (err) {
-        return { success: false, data: null, error: err as Error };
       }
     });
   }

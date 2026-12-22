@@ -19,6 +19,9 @@ import { cn, getHealthColor } from '@/lib/utils';
 import { useContacts, countCriticalContacts, calculateAverageHealth } from '@/bloc/contacts/contacts.bloc';
 import { useEvents, calculateDaysUntil, getEventsInRange } from '@/bloc/events/events.bloc';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
+import { useInteractions } from '@/bloc/interactions/interactions.bloc';
+import { ReachOutCard } from '@/components/contacts/reach-out-card';
+import { selectReachOut } from '@/utils/cadence';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   AlertTriangle, 
@@ -38,7 +41,8 @@ import type { Contact } from '@/types';
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const { contacts, isLoading: contactsLoading } = useContacts();
+  const { contacts, isLoading: contactsLoading, refetch: refetchContacts } = useContacts();
+  const interactions = useInteractions(null, { onChange: refetchContacts });
   const { events, isLoading: eventsLoading } = useEvents();
   const { drafts, isGenerating, generateDraft } = useDrafts();
   const { toasts, addToast, dismissToast } = useToasts();
@@ -67,10 +71,35 @@ export function Dashboard() {
     }
   };
   
+  const handleQuickLog = async (contact: Contact) => {
+    try {
+      const log = await interactions.quickLog(contact);
+      addToast({
+        type: 'success',
+        message: `Logged contact with ${contact.fullName}`,
+        duration: 8000,
+        action: {
+          label: 'Undo',
+          onClick: () => {
+            interactions.undo(log.id).then(
+              () => addToast({ type: 'info', message: 'Contact log removed' }),
+              (err: Error) => addToast({ type: 'error', message: err.message || 'Could not undo' })
+            );
+          },
+        },
+      });
+    } catch (err) {
+      addToast({ type: 'error', message: (err as Error).message || 'Could not log contact' });
+    }
+  };
+  
   // Calculate stats from real data
   const criticalContacts = countCriticalContacts(contacts);
   const pendingMessages = drafts.filter(d => d.status === 'WAITING_FOR_REVIEW').length;
   const averageHealth = calculateAverageHealth(contacts);
+  
+  const now = new Date();
+  const reachOut = selectReachOut(contacts, now);
   
   // Get upcoming events (next 30 days)
   const upcomingEvents = getEventsInRange(events, 30).slice(0, 5);
@@ -250,6 +279,15 @@ export function Dashboard() {
         
         {/* Sidebar */}
         <div className="space-y-6">
+          <ReachOutCard
+            items={reachOut.items}
+            total={reachOut.total}
+            now={now}
+            onLog={(contact) => { void handleQuickLog(contact); }}
+            onViewAll={() => navigate('/contacts?due=reach_out')}
+            isLogging={interactions.isLogging}
+          />
+          
           {/* Upcoming Events */}
           <GlassCard className="p-6">
             <div className="flex items-center justify-between mb-4">

@@ -1,9 +1,18 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { ContactsSDK } from '@/services/contactsSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
+import { sortByUrgency } from '@/utils/cadence';
 import type { Contact } from '@/types';
+
+export {
+  filterContacts,
+  countActiveFilters,
+  parseDueFilter,
+  DEFAULT_CONTACT_FILTERS,
+} from '@/utils/contact-filters';
+export type { ContactFilters, DueFilter } from '@/utils/contact-filters';
 
 // =============================================================================
 // STATE TYPES
@@ -19,12 +28,15 @@ interface ContactsState {
 // BUSINESS LOGIC FUNCTIONS
 // =============================================================================
 
+/** Case-insensitive search over name, nickname, email and tags. */
 export function filterContactsByQuery(contacts: Contact[], query: string): Contact[] {
-  if (!query.trim()) return contacts;
-  const lowerQuery = query.toLowerCase();
+  const q = query.trim().toLowerCase();
+  if (!q) return contacts;
   return contacts.filter(contact =>
-    contact.fullName.toLowerCase().includes(lowerQuery) ||
-    contact.nickname?.toLowerCase().includes(lowerQuery)
+    contact.fullName.toLowerCase().includes(q) ||
+    contact.nickname?.toLowerCase().includes(q) ||
+    contact.email?.toLowerCase().includes(q) ||
+    contact.tags?.some(tag => tag.toLowerCase().includes(q))
   );
 }
 
@@ -72,25 +84,33 @@ export function useContacts() {
     error: null,
   });
 
+  // Only the first load shows the loading state. Later refetches (after a
+  // write or a realtime event) keep the current list on screen.
+  const hasLoadedRef = useRef(false);
+
   const fetchContacts = useCallback(async () => {
-    setState(prev => ({ ...prev, isLoading: true, error: null }));
+    setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current, error: null }));
     
     // Use SDK
     const result = await ContactsSDK.getContacts();
+    hasLoadedRef.current = true;
 
     if (result.success) {
       setState({
-        contacts: result.data,
+        // Most overdue first, from the recomputed last-contact data (B9).
+        contacts: sortByUrgency(result.data),
         isLoading: false,
         error: null,
       });
       telemetry.track('contacts.loaded', { count: result.data.length });
     } else {
-      setState({
-        contacts: [],
+      // Keep whatever is on screen: a failed background refetch must not
+      // empty the list (it would read as "No contacts yet").
+      setState(prev => ({
+        contacts: prev.contacts,
         isLoading: false,
         error: result.error.message,
-      });
+      }));
       logger.error('Failed to load contacts', { error: result.error });
     }
   }, []);
