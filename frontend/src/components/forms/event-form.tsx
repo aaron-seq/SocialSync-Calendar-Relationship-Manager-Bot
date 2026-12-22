@@ -75,7 +75,7 @@ const SIGNIFICANCE_LEVELS: { value: SignificanceLevel; label: string; descriptio
 const AUTOMATION_OVERRIDES: { value: AutomationOverride; label: string; description: string }[] = [
   { value: 'USE_CONTACT_DEFAULT', label: 'Use Contact Default', description: 'Follow the contact automation policy' },
   { value: 'FORCE_REVIEW', label: 'Force Review', description: 'Always require approval for this event' },
-  { value: 'FORCE_AUTO', label: 'Force Auto-Send', description: 'Always auto-send for this event' },
+  { value: 'FORCE_AUTO', label: 'Skip Review', description: 'AI drafts for this event go straight to Approved; nothing is sent' },
 ];
 
 export function EventForm({ 

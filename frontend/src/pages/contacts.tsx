@@ -16,6 +16,7 @@ import { motion } from 'framer-motion';
 import { GlassCard, ClickableGlassCard } from '@/components/ui/glass-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ContactForm } from '@/components/forms/contact-form';
+import type { ContactFormData } from '@/components/forms/contact-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor, getAutomationPolicyStyle } from '@/lib/utils';
 import {
@@ -105,7 +106,7 @@ export function Contacts() {
     setIsFormOpen(true);
   };
   
-  const handleFormSubmit = async (contactData: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const handleFormSubmit = async (contactData: ContactFormData) => {
     // Await before reporting success — these hit the network and can fail.
     // Rethrow on failure so the form stays open with the user's input.
     try {

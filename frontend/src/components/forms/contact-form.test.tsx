@@ -120,3 +120,53 @@ describe('ContactForm closing while saving', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ContactForm clearing optional fields', () => {
+  it('sends blanked fields as empty, not as "not supplied"', () => {
+    const onSubmit = vi.fn();
+    const filled = {
+      ...existing, nickname: 'Al', phoneNumber: '+1 555-0100', email: 'alex@example.com', instagramHandle: '@alex', notes: 'Met at work',
+    };
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} editContact={filled} />);
+    for (const label of ['Nickname', 'Phone', 'Email', 'Instagram', 'Notes']) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value: '' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      nickname: '', phoneNumber: '', email: '', instagramHandle: '', notes: '',
+    }));
+  });
+});
+
+describe('ContactForm health score', () => {
+  it('shows the score as calculated and does not send it once there is a last-contact date', () => {
+    const onSubmit = vi.fn();
+    render(
+      <ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit}
+        editContact={{ ...existing, healthScore: 37, lastInteractionDate: '2026-11-01T00:00:00Z' }} />
+    );
+    expect(screen.queryByRole('slider', { name: /Relationship Health/ })).not.toBeInTheDocument();
+    expect(screen.getByText('37%')).toBeInTheDocument();
+    expect(screen.getByText(/last contact and intimacy level/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('healthScore');
+  });
+
+  it('keeps the slider for a contact with no last-contact date', () => {
+    const onSubmit = vi.fn();
+    render(<ContactForm isOpen onClose={vi.fn()} onSubmit={onSubmit} editContact={existing} />);
+    fireEvent.change(screen.getByRole('slider', { name: /Relationship Health/ }), { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ healthScore: 80 }));
+  });
+});
+
+describe('ContactForm automation policy', () => {
+  it('does not promise sending, and keeps the stored values', () => {
+    const { container } = render(<ContactForm isOpen onClose={vi.fn()} onSubmit={vi.fn()} />);
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/auto-send|never require approval/i);
+    expect([...container.querySelectorAll<HTMLInputElement>('input[name="autoPolicy"]')].map(i => i.value))
+      .toEqual(['ALWAYS_REVIEW', 'AUTO_SEND_LOW_RISK', 'ALWAYS_AUTO_SEND']);
+  });
+});
