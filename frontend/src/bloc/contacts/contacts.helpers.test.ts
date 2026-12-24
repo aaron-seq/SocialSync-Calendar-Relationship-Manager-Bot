@@ -1,5 +1,5 @@
 /**
- * Unit Tests: Contacts BLoC
+ * Unit Tests: Contacts Helpers
  * 
  * Tests business logic functions in isolation from React components.
  * Following the principle: test happy path first, then edge cases.

@@ -271,14 +271,16 @@ describe('requests without a session', () => {
     expect({ data, error }).toEqual({ data: [], error: null });
   });
 
-  it('fails an anon-key read passed as a Request object', async () => {
+  it('fails an anon-key read passed as a Request object including case-insensitive bearer scheme', async () => {
     const { getSupabaseClient } = await load();
     const client = getSupabaseClient();
-    const capturedFetch = (client as unknown as { rest: { fetch: typeof fetch } }).rest.fetch;
-    const req = new Request(`https://p${project}.supabase.test/rest/v1/contacts`, {
-      headers: { Authorization: `Bearer ${ANON_KEY}` },
-    });
-    await expect(capturedFetch(req)).rejects.toThrow(/no valid session/i);
+    const rawFetch = (client.auth as unknown as { fetch: typeof fetch }).fetch;
+    for (const value of [`Bearer ${ANON_KEY}`, `bearer ${ANON_KEY}`, `Bearer  ${ANON_KEY}`]) {
+      const req = new Request(`https://p${project}.supabase.test/rest/v1/contacts`, {
+        headers: { Authorization: value },
+      });
+      await expect(rawFetch(req)).rejects.toThrow(/no valid session/i);
+    }
   });
 });
 
@@ -319,13 +321,13 @@ describe('clearLocalAccount', () => {
     service.onSessionChange(userId => seen.push(userId));
 
     await settle(service.clearLocalAccount());
-    store(session('second-user'));
-    await settle(service.getSupabaseClient().auth.setSession({
-      access_token: session('second-user').access_token,
-      refresh_token: 'refresh-second-user',
-    }));
+    answer = path => (path === '/auth/v1/signup' ? json(200, session('second-user')) : new Response(null, { status: 204 }));
+    await settle(service.ensureSession());
+    expect(seen).toContain('second-user');
+    const beforeRefresh = seen.length;
     answer = refused;
     await settle(service.getSupabaseClient().auth.refreshSession());
+    expect(seen.length).toBeGreaterThan(beforeRefresh);
     expect(seen[seen.length - 1]).toBeNull();
   });
 

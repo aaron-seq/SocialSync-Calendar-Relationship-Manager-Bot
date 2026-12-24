@@ -210,9 +210,14 @@ export function Contacts() {
     select(contact as Contact);
   };
   
+  const mountedRef = useRef(true);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    if (redirectTimerRef.current !== null) clearTimeout(redirectTimerRef.current);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (redirectTimerRef.current !== null) clearTimeout(redirectTimerRef.current);
+    };
   }, []);
 
   const handleSendMessage = async () => {
@@ -222,10 +227,12 @@ export function Contacts() {
     
     try {
       await generateDraft(selectedContact.id);
+      if (!mountedRef.current) return;
       addToast({ type: 'success', message: 'Draft created! Redirecting to War Room...' });
       if (redirectTimerRef.current !== null) clearTimeout(redirectTimerRef.current);
       redirectTimerRef.current = setTimeout(() => navigate('/review'), 1000);
     } catch (err) {
+      if (!mountedRef.current) return;
       addToast({ type: 'error', message: (err as Error).message || 'Failed to generate draft' });
     }
   };

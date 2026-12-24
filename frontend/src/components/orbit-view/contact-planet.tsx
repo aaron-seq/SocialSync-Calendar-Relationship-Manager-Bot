@@ -81,11 +81,7 @@ export function ContactPlanet({ contact, index, totalContacts, onClick }: Contac
       )}
       
       {/* Hover Tooltip */}
-      <motion.div
-        className="absolute left-1/2 -translate-x-1/2 -top-12 whitespace-nowrap pointer-events-none opacity-0 group-hover:opacity-100"
-        initial={{ opacity: 0, y: 5 }}
-        whileHover={{ opacity: 1, y: 0 }}
-      >
+      <div className="absolute left-1/2 -translate-x-1/2 -top-12 whitespace-nowrap pointer-events-none opacity-0 translate-y-1 transition-all duration-150 group-hover:opacity-100 group-hover:translate-y-0">
         <div className="glass-card px-3 py-1.5 rounded-lg text-sm">
           <span className="font-medium text-starlight">
             {contact.nickname || contact.fullName}
@@ -98,7 +94,7 @@ export function ContactPlanet({ contact, index, totalContacts, onClick }: Contac
             {contact.healthScore}%
           </span>
         </div>
-      </motion.div>
+      </div>
     </motion.div>
   )
 }

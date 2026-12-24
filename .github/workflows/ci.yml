@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -72,11 +72,15 @@ jobs:
       - name: Run date and reminder tests in three time zones
         working-directory: frontend
         run: |
+          rc=0
           for zone in UTC Asia/Kolkata America/Los_Angeles; do
             echo "::group::TZ=$zone"
-            TZ="$zone" npm test -- src/utils/date-logic.test.ts src/bloc/events src/pages/calendar.integration.test.tsx src/hooks/useReminders.test.ts
+            if ! TZ="$zone" npm test -- src/utils/date-logic.test.ts src/bloc/events src/pages/calendar.integration.test.tsx src/hooks/useReminders.test.ts; then
+              rc=1
+            fi
             echo "::endgroup::"
           done
+          exit "$rc"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

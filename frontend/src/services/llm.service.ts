@@ -65,22 +65,38 @@ const DEFAULT_CONFIG: Required<LLMConfig> = {
 };
 
 const ALLOWED_LLM_ORIGINS = new Set(['https://api.groq.com']);
+const ALLOWED_LLM_PATH = '/openai/v1';
 const MAX_FIELD_CHARS = 200;
 const MAX_NOTES_CHARS = 1000;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_RATIONALE_CHARS = 1000;
 const MAX_ERROR_CHARS = 200;
+const MAX_RESPONSE_BYTES = 65_536;
 
 function clip(value: string | undefined | null, max: number): string {
   return (value ?? '').trim().slice(0, max);
 }
 
+/** Escape angle brackets so untrusted text cannot close prompt data tags. */
+function promptData(value: string | undefined | null, max: number): string {
+  return clip(value, max).replace(/</g, '\u2039').replace(/>/g, '\u203a');
+}
+
 function assertAllowedBaseUrl(baseUrl: string): string {
   const parsed = new URL(baseUrl);
-  if (parsed.protocol !== 'https:' || !ALLOWED_LLM_ORIGINS.has(parsed.origin)) {
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  if (
+    parsed.protocol !== 'https:'
+    || !ALLOWED_LLM_ORIGINS.has(parsed.origin)
+    || parsed.username
+    || parsed.password
+    || parsed.search
+    || parsed.hash
+    || normalizedPath !== ALLOWED_LLM_PATH
+  ) {
     throw new Error('Disallowed LLM API endpoint');
   }
-  return baseUrl.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
 }
 
 function sanitizeErrorMessage(message: string): string {
@@ -100,21 +116,21 @@ export function buildPrompt(
   eventContext?: string
 ): string {
   const relationshipContext = [
-    `Name: ${clip(contact.fullName, MAX_FIELD_CHARS)}${contact.nickname ? ` (nickname: ${clip(contact.nickname, MAX_FIELD_CHARS)})` : ''}`,
+    `Name: ${promptData(contact.fullName, MAX_FIELD_CHARS)}${contact.nickname ? ` (nickname: ${promptData(contact.nickname, MAX_FIELD_CHARS)})` : ''}`,
     `Relationship Type: ${contact.relationType ?? 'UNSPECIFIED'}`,
     `Intimacy Level: ${contact.intimacyLevel}/10`,
     `Health Score: ${contact.healthScore}%`,
-    contact.notes ? `Notes: ${clip(contact.notes, MAX_NOTES_CHARS)}` : '',
+    contact.notes ? `Notes: ${promptData(contact.notes, MAX_NOTES_CHARS)}` : '',
   ].filter(Boolean).join('\n');
 
   const eventInfo = event ? [
     `Type: ${event.eventType}`,
-    event.eventName ? `Name: ${clip(event.eventName, MAX_FIELD_CHARS)}` : '',
+    event.eventName ? `Name: ${promptData(event.eventName, MAX_FIELD_CHARS)}` : '',
     `Date: ${event.eventDate}`,
     event.originalYear ? `Original Year: ${event.originalYear} (${new Date().getFullYear() - event.originalYear} years)` : '',
     `Significance: ${event.significanceLevel}`,
-    event.notes ? `Notes: ${clip(event.notes, MAX_NOTES_CHARS)}` : '',
-  ].filter(Boolean).join('\n') : eventContext ? `Context: ${clip(eventContext, MAX_NOTES_CHARS)}` : 'No specific event - general check-in message.';
+    event.notes ? `Notes: ${promptData(event.notes, MAX_NOTES_CHARS)}` : '',
+  ].filter(Boolean).join('\n') : eventContext ? `Context: ${promptData(eventContext, MAX_NOTES_CHARS)}` : 'No specific event - general check-in message.';
 
   const toneGuidance = getToneGuidance(contact.relationType, contact.intimacyLevel);
 
@@ -133,7 +149,7 @@ ${eventInfo}
 Tone Guidelines:
 ${toneGuidance}
 
-Generate a warm, personalized message for ${clip(contact.fullName, MAX_FIELD_CHARS)}. The message should:
+Generate a warm, personalized message for the contact in <contact_data>. The message should:
 1. Feel genuine and personal, not generic
 2. Match the relationship type and intimacy level
 3. Be appropriate for the occasion
@@ -193,7 +209,7 @@ function getToneGuidance(relationType: Contact['relationType'] | null | undefine
  * Whether a non-blank API key is present. Pure predicate (no logging).
  */
 export function isLLMConfigured(apiKey: string = DEFAULT_CONFIG.apiKey): boolean {
-  return apiKey.trim().length > 0;
+  return typeof apiKey === 'string' && apiKey.trim().length > 0;
 }
 
 /**
@@ -231,16 +247,27 @@ async function callGroq(
   });
 
   if (!response.ok) {
-    // Do not include raw upstream body: it can echo prompt fragments or PII
-    // and gets saved into message_queue.ai_rationale.
-    const statusText = clip(response.statusText, 60);
-    throw new Error(`Groq API error: ${response.status}${statusText ? ` ${statusText}` : ''}`);
+    // Do not include statusText or upstream body: either can echo prompt
+    // fragments or PII and gets saved into message_queue.ai_rationale.
+    throw new Error(`Groq API error: ${response.status}`);
   }
 
-  const data: GroqResponse = await response.json();
-  const content = data.choices?.[0]?.message?.content;
+  const contentLength = Number(response.headers?.get?.('content-length') ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+    throw new Error('Groq API response exceeded size limit');
+  }
+
+  const data: unknown = await response.json();
+  const payload = data && typeof data === 'object' ? (data as Partial<GroqResponse>) : undefined;
+  const content = payload?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content) throw new Error('Groq API returned no completion');
-  const model = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : config.model;
+  const rawModel = typeof payload?.model === 'string'
+    ? clip([...payload.model].filter((ch) => {
+        const code = ch.charCodeAt(0);
+        return code >= 32 && code !== 127;
+      }).join(''), MAX_FIELD_CHARS)
+    : '';
+  const model = rawModel && rawModel !== 'fallback-template' ? rawModel : config.model;
   return { content, model };
 }
 
@@ -357,7 +384,7 @@ export async function generateDraftContent(
 ): Promise<DraftGenerationResult> {
   const timer = startTimer('llm.generateDraftContent');
   const definedOptions = Object.fromEntries(
-    Object.entries(options ?? {}).filter(([, value]) => value !== undefined)
+    Object.entries(options ?? {}).filter(([, value]) => value !== undefined && value !== null)
   ) as Partial<LLMConfig>;
   const config: Required<LLMConfig> = { ...DEFAULT_CONFIG, ...definedOptions };
 

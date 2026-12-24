@@ -82,16 +82,20 @@ self.addEventListener('push', function(event) {
     // Plain text, or JSON that is only a string, number or null.
     if (data === null || typeof data !== 'object') data = { body: String(data ?? '') };
 
-    const title = typeof data.title === 'string' && data.title.trim()
-      ? data.title.slice(0, 100)
-      : 'SocialSync';
+    const trimmedTitle = typeof data.title === 'string' ? data.title.trim() : '';
+    const title = trimmedTitle ? trimmedTitle.slice(0, 100) : 'SocialSync';
     const body = data.body === undefined ? undefined : typeof data.body === 'string' ? data.body.slice(0, 300) : '';
+    const safeIcon = typeof data.icon === 'string'
+      && data.icon.length <= 256
+      && /^\/(?![/\\])[\x21-\x7e]*$/.test(data.icon)
+      ? data.icon
+      : '/icon-192.png';
 
     const options = {
       body,
-      // Same-origin paths only. "//host" and "/\host" name another host, and
-      // URL parsing drops tabs and newlines, so "/<tab>/host" does too.
-      icon: /^\/(?![/\\])[^\t\r\n]*$/.test(data.icon) ? data.icon : '/icon-192.png',
+      // Same-origin printable ASCII paths only. "//host", "/\host", control
+      // chars, spaces, and non-ASCII lookalikes are replaced with the default.
+      icon: safeIcon,
       badge: '/icon-192.png',
       vibrate: [100, 50, 100],
       data: {

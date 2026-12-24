@@ -25,7 +25,7 @@ npm ci
 npm run demo
 ```
 
-Your browser opens `http://localhost:3100` with eight made-up people, their upcoming events and three drafts. Things to try:
+Your browser opens `http://127.0.0.1:3100` with eight made-up people, their upcoming events and three drafts. Things to try:
 
 1. On **Orbit**, look at **Reach out today**, then log a catch-up with the check mark beside a name.
 2. In **War Room**, edit a draft, approve it, and choose **Mark as sent**.

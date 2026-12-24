@@ -215,16 +215,23 @@ describe('service worker push', () => {
     expect(self.registration.showNotification).not.toHaveBeenCalled();
   });
 
-  it('bounds and coerces push title and body strings', async () => {
+  it('bounds and coerces push title, body, and icon values', async () => {
     const shown = await push(JSON.stringify({
-      title: 'T'.repeat(200),
+      title: `  ${'T'.repeat(200)}  `,
       body: 'B'.repeat(500),
+      icon: ['/icon-512.png'],
     }));
-    expect(shown.title.length).toBeLessThanOrEqual(100);
-    expect(shown.body.length).toBeLessThanOrEqual(300);
+    expect(shown.title).toHaveLength(100);
+    expect(shown.body).toHaveLength(300);
+    expect(shown.icon).toBe('/icon-192.png');
 
-    const nonString = await push(JSON.stringify({ title: 123, body: { nested: true } }));
+    const nonString = await push(JSON.stringify({
+      title: '   ',
+      body: { nested: true },
+      icon: '/\x00/evil.example',
+    }));
     expect(nonString.title).toBe('SocialSync');
     expect(nonString.body).toBe('');
+    expect(nonString.icon).toBe('/icon-192.png');
   });
 });

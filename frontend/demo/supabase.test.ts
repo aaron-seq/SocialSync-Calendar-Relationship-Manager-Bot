@@ -96,6 +96,55 @@ it('adds, changes and removes a contact with an event and a log', async () => {
   expect(ok(await sdk.ContactsSDK.getContacts())).toHaveLength(8);
 });
 
+it('rejects cross-origin and cross-port mutations, unsupported methods, bad limits, and unknown embeds', async () => {
+  const base = import.meta.env.VITE_SUPABASE_URL;
+  const { host } = new URL(base);
+
+  // Same-origin browser request matching the bound 127.0.0.1 host succeeds and slices rows.
+  const sameOrigin = await fetch(`${base}/rest/v1/contacts?limit=2&offset=5`, {
+    headers: { Origin: `http://${host}`, 'Sec-Fetch-Site': 'same-origin' },
+  });
+  expect(sameOrigin.status).toBe(200);
+  expect(await sameOrigin.json()).toHaveLength(2);
+
+  const forbiddenHeaders: Record<string, string>[] = [
+    { Origin: 'https://evil.example', 'Content-Type': 'text/plain' },
+    { Origin: 'http://localhost:9999', 'Sec-Fetch-Site': 'same-site', 'Content-Type': 'text/plain' },
+    { Origin: 'http://127.0.0.1:9999', 'Content-Type': 'text/plain' },
+    { 'Sec-Fetch-Site': 'CROSS-SITE', 'Content-Type': 'application/json' },
+  ];
+  for (const headers of forbiddenHeaders) {
+    const res = await fetch(`${base}/rest/v1/rpc/delete_my_data`, { method: 'POST', headers, body: '{}' });
+    expect(res.status).toBe(403);
+  }
+
+  const badContentType = await fetch(`${base}/rest/v1/rpc/delete_my_data`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: '{}',
+  });
+  expect(badContentType.status).toBe(415);
+
+  expect((await fetch(`${base}/rest/v1/contacts`, { method: 'PUT', body: '{}' })).status).toBe(405);
+  expect((await fetch(`${base}/auth/v1/signup`, { method: 'GET' })).status).toBe(405);
+  expect((await fetch(`${base}/rest/v1/contacts?limit=notanumber`)).status).toBe(400);
+  expect((await fetch(`${base}/rest/v1/contacts?limit=10001`)).status).toBe(400);
+  expect((await fetch(`${base}/rest/v1/contacts?select=id,unknown_rel(id)`)).status).toBe(400);
+  expect((await fetch(`${base}/rest/v1/contacts?select=`)).status).toBe(400);
+  expect((await fetch(`${base}/rest/v1/contacts?order=full_name.desc.nullslast`)).status).toBe(400);
+
+  const protoOp = await fetch(`${base}/rest/v1/contacts?id=toString.foo`);
+  expect(protoOp.status).toBe(400);
+  expect((await protoOp.json()).code).toBe('PGRST100');
+
+  const tooBig = await fetch(`${base}/rest/v1/contacts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ full_name: 'x'.repeat(1024 * 1024 + 10) }),
+  });
+  expect(tooBig.status).toBe(413);
+});
+
 it('exports everything, then deletes everything', async () => {
   const exported = ok(await sdk.AccountSDK.exportAll());
   expect(exported.contacts).toHaveLength(8);
@@ -109,30 +158,4 @@ it('refuses a request it does not understand instead of guessing', async () => {
   const answer = await fetch(`${base}/rest/v1/contacts?full_name=ilike.*a*`);
   expect(answer.status).toBe(400);
   expect((await answer.json()).message).toContain('ilike');
-});
-
-it('rejects cross-origin mutations, unsupported methods, bad limits, and unknown embeds', async () => {
-  const base = import.meta.env.VITE_SUPABASE_URL;
-
-  const crossOrigin = await fetch(`${base}/rest/v1/rpc/delete_my_data`, {
-    method: 'POST',
-    headers: { Origin: 'https://evil.example', 'Content-Type': 'text/plain' },
-    body: '{}',
-  });
-  expect(crossOrigin.status).toBe(403);
-
-  const badMethod = await fetch(`${base}/rest/v1/contacts`, { method: 'PUT', body: '{}' });
-  expect(badMethod.status).toBe(405);
-
-  const badAuthMethod = await fetch(`${base}/auth/v1/signup`, { method: 'GET' });
-  expect(badAuthMethod.status).toBe(405);
-
-  const badLimit = await fetch(`${base}/rest/v1/contacts?limit=notanumber`);
-  expect(badLimit.status).toBe(400);
-
-  const badEmbed = await fetch(`${base}/rest/v1/contacts?select=id,unknown_rel(id)`);
-  expect(badEmbed.status).toBe(400);
-
-  const withOffset = await fetch(`${base}/rest/v1/contacts?limit=2&offset=0`);
-  expect(withOffset.status).toBe(200);
 });

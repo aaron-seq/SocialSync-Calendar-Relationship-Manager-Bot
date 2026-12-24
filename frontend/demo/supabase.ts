@@ -81,19 +81,21 @@ const ALLOWED_REST_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 
 const unsupported = (what: string) => new ApiError(400, 'PGRST100', `The demo does not support ${what}`);
 
+function isLoopbackHost(host: string): boolean {
+  return /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/i.test(host);
+}
+
 function isAllowedOrigin(req: IncomingMessage): boolean {
-  const secFetchSite = req.headers['sec-fetch-site'];
+  const host = String(req.headers.host ?? '');
+  if (host && !isLoopbackHost(host)) return false;
+  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
   if (secFetchSite === 'cross-site') return false;
   const origin = req.headers.origin;
-  if (!origin) return true;
+  if (!origin) return secFetchSite !== 'same-site';
+  if (!host) return false;
   try {
     const parsed = new URL(origin);
-    const host = req.headers.host ?? '';
-    return parsed.protocol === 'http:' && (
-      parsed.host === host
-      || parsed.hostname === 'localhost'
-      || parsed.hostname === '127.0.0.1'
-    );
+    return parsed.protocol === 'http:' && parsed.host === host;
   } catch {
     return false;
   }
@@ -123,7 +125,7 @@ function condition(column: string, filter: string, params: unknown[]): string {
   const [operator, value] = [filter.slice(0, dot), filter.slice(dot + 1)];
   const bind = (item: string) => `$${params.push(unquote(item))}`;
 
-  if (operator in OPERATORS) return `t.${identifier(column)} ${OPERATORS[operator]} ${bind(value)}`;
+  if (Object.prototype.hasOwnProperty.call(OPERATORS, operator)) return `t.${identifier(column)} ${OPERATORS[operator]} ${bind(value)}`;
   if (operator === 'in') {
     if (!value.startsWith('(') || !value.endsWith(')')) throw unsupported(`the filter ${filter}`);
     const items = splitList(value.slice(1, -1));
@@ -154,7 +156,9 @@ function whereClause(query: URLSearchParams, params: unknown[]): string {
 
 /** `*,contacts(full_name)` becomes the row plus its contact as a nested object. */
 function columnList(select: string | null): string {
-  return splitList((select ?? '*').replace(/\s/g, '')).map(column => {
+  const raw = (select ?? '*').replace(/\s/g, '');
+  if (!raw) throw unsupported('an empty select');
+  return splitList(raw).map(column => {
     const [, table, fields] = column.match(/^(\w+)\((.*)\)$/) ?? [];
     if (!table) return column === '*' ? 't.*' : `t.${identifier(column)}`;
     if (!Object.prototype.hasOwnProperty.call(EMBEDDED, table)) throw unsupported(`embedding ${table}`);
@@ -166,7 +170,9 @@ function columnList(select: string | null): string {
 function orderClause(order: string | null): string {
   if (!order) return '';
   const columns = order.split(',').map(part => {
-    const [column, direction] = part.split('.');
+    const parts = part.split('.');
+    if (parts.length > 2) throw unsupported(`the order clause ${part}`);
+    const [column, direction] = parts;
     if (direction !== undefined && direction !== 'asc' && direction !== 'desc') {
       throw unsupported(`the order direction ${direction}`);
     }
@@ -251,22 +257,36 @@ export async function createDemoSupabase() {
       if (!isAllowedOrigin(req)) {
         throw new ApiError(403, 'forbidden_origin', 'Cross-origin requests are not allowed by the local demo server');
       }
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      for await (const chunk of req) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-        totalBytes += buf.length;
-        if (totalBytes > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large', 'Request body is too large');
-        chunks.push(buf);
+      const isAuth = url.pathname.startsWith('/auth/v1/');
+      const method = req.method ?? '';
+      if (isAuth ? method !== 'POST' : !ALLOWED_REST_METHODS.has(method)) {
+        throw new ApiError(405, 'method_not_allowed', `Method ${method} is not allowed`);
       }
-      const text = Buffer.concat(chunks).toString('utf8');
-      const parsed: unknown = text ? JSON.parse(text) : {};
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw unsupported('non-object JSON bodies');
+      let body: Record<string, unknown> = {};
+      if (method === 'POST' || method === 'PATCH') {
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        for await (const chunk of req) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += buf.length;
+          if (totalBytes > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large', 'Request body is too large');
+          chunks.push(buf);
+        }
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (text) {
+          const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+          if (contentType && !contentType.includes('application/json')) {
+            throw new ApiError(415, 'unsupported_media_type', 'Expected application/json body');
+          }
+          const parsed: unknown = JSON.parse(text);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw unsupported('non-object JSON bodies');
+          }
+          body = parsed as Record<string, unknown>;
+        }
       }
-      const body = parsed as Record<string, unknown>;
 
-      answer = url.pathname.startsWith('/auth/v1/')
+      answer = isAuth
         ? answerAuth(req.method, url.pathname.replace('/auth/v1/', ''))
         : await db.transaction(async tx => {
             await tx.exec(`set local role authenticated; set local request.jwt.claim.sub = '${USER_ID}'`);

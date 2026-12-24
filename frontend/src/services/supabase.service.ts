@@ -81,9 +81,11 @@ const supabaseFetch: typeof fetch = async (input, init) => {
   const headers = new Headers(input instanceof Request ? input.headers : undefined);
   if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
 
+  const authHeader = headers.get('Authorization') ?? '';
+  const bearerMatch = /^bearer\s+(.+)$/i.exec(authHeader);
   if (
     url.includes('/rest/v1/') &&
-    headers.get('Authorization') === `Bearer ${SUPABASE_ANON_KEY}`
+    bearerMatch?.[1]?.trim() === SUPABASE_ANON_KEY
   ) {
     throw new Error('No valid session. Check your connection and try again.');
   }
@@ -250,8 +252,8 @@ export async function getUserId(): Promise<string | null> {
   return data.session?.user?.id ?? null;
 }
 
-/** True while clearLocalAccount() ends the session, which is not a loss. */
-let endingSession = false;
+/** Active clearLocalAccount() calls; non-zero means a sign-out is intentional, not a loss. */
+let endingSessionCount = 0;
 
 /**
  * Follow the session after start-up, including changes made in other tabs.
@@ -262,7 +264,7 @@ let endingSession = false;
 export function onSessionChange(callback: (userId: string | null) => void): () => void {
   const { data } = getSupabaseClient().auth.onAuthStateChange((event, session) => {
     if (session) callback(session.user.id);
-    else if (event === 'SIGNED_OUT' && !endingSession) callback(null);
+    else if (event === 'SIGNED_OUT' && endingSessionCount === 0) callback(null);
   });
   return () => data.subscription.unsubscribe();
 }
@@ -282,11 +284,11 @@ export async function clearLocalAccount(): Promise<void> {
     if (key.startsWith(APP_KEY_PREFIX)) localStorage.removeItem(key);
   }
 
-  endingSession = true;
+  endingSessionCount += 1;
   try {
     const { error } = await getSupabaseClient().auth.signOut({ scope: 'local' });
     if (error) throw error;
   } finally {
-    endingSession = false;
+    endingSessionCount -= 1;
   }
 }
