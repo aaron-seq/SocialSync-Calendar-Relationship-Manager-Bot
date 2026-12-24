@@ -76,4 +76,38 @@ describe('DraftCard', () => {
     fireEvent.click(approve);
     expect(onApprove).not.toHaveBeenCalled();
   });
+
+  it('ignores non-https image URLs and sets no-referrer and lazy loading on external images', () => {
+    const { rerender } = render(
+      <DraftCard
+        {...defaultProps}
+        contactAvatar="http://insecure.example/avatar.png"
+        generatedGifUrl="data:image/svg+xml;base64,PHN2Zz4="
+      />
+    );
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+
+    rerender(
+      <DraftCard
+        {...defaultProps}
+        contactAvatar="javascript:alert(1)"
+        generatedGifUrl="not-a-valid-url"
+      />
+    );
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+
+    rerender(
+      <DraftCard
+        {...defaultProps}
+        contactAvatar="https://cdn.example/avatar.png"
+        generatedGifUrl="https://cdn.example/party.gif"
+      />
+    );
+    const images = screen.getAllByRole('img');
+    expect(images).toHaveLength(2);
+    for (const img of images) {
+      expect(img).toHaveAttribute('referrerpolicy', 'no-referrer');
+      expect(img).toHaveAttribute('loading', 'lazy');
+    }
+  });
 });

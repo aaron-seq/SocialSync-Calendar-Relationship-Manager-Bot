@@ -130,7 +130,7 @@ export function Dashboard() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setShowGenerateModal(false)}
+            onClick={() => { if (!isGenerating) setShowGenerateModal(false); }}
           >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -145,8 +145,10 @@ export function Dashboard() {
                   Generate Draft
                 </h2>
                 <button
-                  onClick={() => setShowGenerateModal(false)}
-                  className="p-2 rounded-lg hover:bg-white/10 text-moon-dust hover:text-starlight transition-colors"
+                  onClick={() => { if (!isGenerating) setShowGenerateModal(false); }}
+                  disabled={isGenerating}
+                  aria-label="Close modal"
+                  className="p-2 rounded-lg hover:bg-white/10 text-moon-dust hover:text-starlight transition-colors disabled:opacity-50"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -228,7 +230,7 @@ export function Dashboard() {
         <StatCard
           icon={TrendingUp}
           label="Avg Health Score"
-          value={contacts.length > 0 ? `${averageHealth}%` : 'N/A'}
+          value={contactsFailed ? '–' : contacts.length > 0 ? `${averageHealth}%` : 'N/A'}
           trend={contactsFailed ? 'Could not load' : contacts.length > 0 ? 'Across all contacts' : 'Add contacts to track'}
           color="emerald"
         />

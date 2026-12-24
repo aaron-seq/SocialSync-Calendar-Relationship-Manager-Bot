@@ -53,19 +53,19 @@ export function useMessages() {
     hasLoadedRef.current = true;
 
     if (result.success) {
-      setState({
+      setState(prev => ({
+        ...prev,
         drafts: result.data,
         isLoading: false,
-        isGenerating: false,
         error: null,
-      });
+      }));
       telemetry.track('drafts.loaded', { count: result.data.length });
     } else {
       // Keep what is on screen: an empty queue would read as nothing to review.
       setState(prev => ({
+        ...prev,
         drafts: prev.drafts,
         isLoading: false,
-        isGenerating: false,
         error: result.error.message,
       }));
       logger.error('Failed to load drafts', { error: result.error });
@@ -183,7 +183,7 @@ export function useMessages() {
       setState(prev => ({ 
         ...prev, 
         isGenerating: false,
-        drafts: [newDraft, ...prev.drafts]
+        drafts: prev.drafts.some(d => d.id === newDraft.id) ? prev.drafts : [newDraft, ...prev.drafts]
       }));
       
       return newDraft;

@@ -1,5 +1,5 @@
 /**
- * Unit Tests: Contacts BLoC
+ * Unit Tests: Contacts Helpers
  * 
  * Tests business logic functions in isolation from React components.
  * Following the principle: test happy path first, then edge cases.
@@ -9,7 +9,6 @@ import { describe, it, expect } from 'vitest';
 import {
   countCriticalContacts,
   calculateAverageHealth,
-  filterContactsByQuery,
   sortContacts,
 } from '@/bloc/contacts/contacts.bloc';
 import type { Contact } from '@/types';
@@ -88,49 +87,6 @@ describe('calculateAverageHealth', () => {
     const result = calculateAverageHealth([mockContact]);
     
     expect(result).toBe(75);
-  });
-});
-
-// =============================================================================
-// TESTS: filterContactsByQuery
-// =============================================================================
-
-describe('filterContactsByQuery', () => {
-  it('should filter by full name (case insensitive)', () => {
-    const result = filterContactsByQuery(mockContacts, 'alice');
-    
-    expect(result).toHaveLength(1);
-    expect(result[0].fullName).toBe('Alice');
-  });
-
-  it('should filter by nickname', () => {
-    const contactsWithNicknames = [
-      { ...mockContact, id: '1', fullName: 'Michael', nickname: 'Mike' },
-      { ...mockContact, id: '2', fullName: 'Robert', nickname: 'Bob' },
-    ];
-    
-    const result = filterContactsByQuery(contactsWithNicknames, 'Mike');
-    
-    expect(result).toHaveLength(1);
-    expect(result[0].fullName).toBe('Michael');
-  });
-
-  it('should return all contacts for empty query', () => {
-    const result = filterContactsByQuery(mockContacts, '');
-    
-    expect(result).toHaveLength(mockContacts.length);
-  });
-
-  it('should return all contacts for whitespace query', () => {
-    const result = filterContactsByQuery(mockContacts, '   ');
-    
-    expect(result).toHaveLength(mockContacts.length);
-  });
-
-  it('should return empty array when no matches', () => {
-    const result = filterContactsByQuery(mockContacts, 'xyz123');
-    
-    expect(result).toHaveLength(0);
   });
 });
 

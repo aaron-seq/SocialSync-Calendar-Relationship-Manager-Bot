@@ -64,7 +64,8 @@ function createSession() {
   };
 }
 
-function answerAuth(route: string): Answer {
+function answerAuth(method: string | undefined, route: string): Answer {
+  if (method !== 'POST') throw new ApiError(405, 'method_not_allowed', `Method ${method ?? ''} is not allowed for /auth/v1/${route}`);
   if (route === 'signup' || route === 'token') return { status: 200, body: createSession() };
   if (route === 'logout') return { status: 204 };
   throw new ApiError(404, 'not_found', `The demo has no /auth/v1/${route}`);
@@ -74,8 +75,39 @@ function answerAuth(route: string): Answer {
 
 const EMBEDDED: Record<string, string> = { contacts: 'contact_id', events: 'event_id' };
 const OPERATORS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', lt: '<' };
+const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_LIMIT = 10_000;
+const ALLOWED_REST_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 
 const unsupported = (what: string) => new ApiError(400, 'PGRST100', `The demo does not support ${what}`);
+
+function isLoopbackHost(host: string): boolean {
+  return /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/i.test(host);
+}
+
+function isAllowedOrigin(req: IncomingMessage): boolean {
+  const host = String(req.headers.host ?? '');
+  if (host && !isLoopbackHost(host)) return false;
+  const secFetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
+  if (secFetchSite === 'cross-site') return false;
+  const origin = req.headers.origin;
+  if (!origin) return secFetchSite !== 'same-site';
+  if (!host) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === 'http:' && parsed.host === host;
+  } catch {
+    return false;
+  }
+}
+
+function parseNonNegativeInt(raw: string | null, fallback: number, name: string): number {
+  if (raw === null) return fallback;
+  if (!/^\d+$/.test(raw)) throw unsupported(`the ${name} ${raw}`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value > MAX_LIMIT) throw unsupported(`the ${name} ${raw}`);
+  return value;
+}
 
 function identifier(name: string): string {
   if (!/^[a-z_]+$/.test(name)) throw unsupported(`the name ${name}`);
@@ -89,22 +121,32 @@ const unquote = (value: string) => value.replace(/^"(.*)"$/, '$1');
 /** Turns one filter such as `status`, `eq.SENT` into SQL, adding its value to params. */
 function condition(column: string, filter: string, params: unknown[]): string {
   const dot = filter.indexOf('.');
+  if (dot <= 0) throw unsupported(`the filter ${filter}`);
   const [operator, value] = [filter.slice(0, dot), filter.slice(dot + 1)];
   const bind = (item: string) => `$${params.push(unquote(item))}`;
 
-  if (operator in OPERATORS) return `t.${identifier(column)} ${OPERATORS[operator]} ${bind(value)}`;
-  if (operator === 'in') return `t.${identifier(column)} in (${splitList(value.slice(1, -1)).map(bind)})`;
+  if (Object.prototype.hasOwnProperty.call(OPERATORS, operator)) return `t.${identifier(column)} ${OPERATORS[operator]} ${bind(value)}`;
+  if (operator === 'in') {
+    if (!value.startsWith('(') || !value.endsWith(')')) throw unsupported(`the filter ${filter}`);
+    const items = splitList(value.slice(1, -1));
+    if (items.length === 0) throw unsupported(`an empty in filter`);
+    return `t.${identifier(column)} in (${items.map(bind)})`;
+  }
   if (filter === 'is.null') return `t.${identifier(column)} is null`;
   throw unsupported(`the filter ${filter}`);
 }
 
 function whereClause(query: URLSearchParams, params: unknown[]): string {
   const parts = [...query]
-    .filter(([key]) => !['select', 'order', 'limit'].includes(key))
+    .filter(([key]) => !['select', 'order', 'limit', 'offset'].includes(key))
     .map(([key, value]) => {
       if (key !== 'or') return condition(key, value, params);
-      const either = splitList(value.slice(1, -1)).map(part => {
+      if (!value.startsWith('(') || !value.endsWith(')')) throw unsupported(`the filter ${value}`);
+      const items = splitList(value.slice(1, -1));
+      if (items.length === 0) throw unsupported(`an empty or filter`);
+      const either = items.map(part => {
         const dot = part.indexOf('.');
+        if (dot <= 0) throw unsupported(`the filter ${part}`);
         return condition(part.slice(0, dot), part.slice(dot + 1), params);
       });
       return `(${either.join(' or ')})`;
@@ -114,9 +156,12 @@ function whereClause(query: URLSearchParams, params: unknown[]): string {
 
 /** `*,contacts(full_name)` becomes the row plus its contact as a nested object. */
 function columnList(select: string | null): string {
-  return splitList((select ?? '*').replace(/\s/g, '')).map(column => {
+  const raw = (select ?? '*').replace(/\s/g, '');
+  if (!raw) throw unsupported('an empty select');
+  return splitList(raw).map(column => {
     const [, table, fields] = column.match(/^(\w+)\((.*)\)$/) ?? [];
     if (!table) return column === '*' ? 't.*' : `t.${identifier(column)}`;
+    if (!Object.prototype.hasOwnProperty.call(EMBEDDED, table)) throw unsupported(`embedding ${table}`);
     return `(select row_to_json(e) from (select ${fields.split(',').map(identifier)}
       from public.${identifier(table)} where id = t.${identifier(EMBEDDED[table])}) e) as ${identifier(table)}`;
   }).join(', ');
@@ -125,7 +170,12 @@ function columnList(select: string | null): string {
 function orderClause(order: string | null): string {
   if (!order) return '';
   const columns = order.split(',').map(part => {
-    const [column, direction] = part.split('.');
+    const parts = part.split('.');
+    if (parts.length > 2) throw unsupported(`the order clause ${part}`);
+    const [column, direction] = parts;
+    if (direction !== undefined && direction !== 'asc' && direction !== 'desc') {
+      throw unsupported(`the order direction ${direction}`);
+    }
     return `t.${identifier(column)} ${direction === 'desc' ? 'desc' : 'asc'}`;
   });
   return `order by ${columns}`;
@@ -139,8 +189,12 @@ async function rowsOf(tx: Transaction, sql: string, params: unknown[]): Promise<
 }
 
 async function answerRest(tx: Transaction, req: IncomingMessage, url: URL, body: Record<string, unknown>): Promise<Answer> {
+  if (!req.method || !ALLOWED_REST_METHODS.has(req.method)) {
+    throw new ApiError(405, 'method_not_allowed', `Method ${req.method ?? ''} is not allowed`);
+  }
   const route = url.pathname.replace('/rest/v1/', '');
   if (route.startsWith('rpc/')) {
+    if (req.method !== 'POST') throw new ApiError(405, 'method_not_allowed', `RPC requires POST`);
     const names = Object.keys(body);
     const { rows } = await tx.query<{ result: unknown }>(
       `select public.${identifier(route.slice(4))}(${names.map((n, i) => `${identifier(n)} => $${i + 1}`)}) as result`,
@@ -157,10 +211,14 @@ async function answerRest(tx: Transaction, req: IncomingMessage, url: URL, body:
 
   if (req.method === 'GET') {
     const where = whereClause(url.searchParams, params);
-    const limit = Number(url.searchParams.get('limit') ?? 1000);
-    sql = `select ${returning} from ${table} t ${where} ${orderClause(url.searchParams.get('order'))} limit ${limit}`;
+    const limit = parseNonNegativeInt(url.searchParams.get('limit'), 1000, 'limit');
+    const offset = parseNonNegativeInt(url.searchParams.get('offset'), 0, 'offset');
+    const countParams = [...params];
+    const limitParam = `$${params.push(limit)}`;
+    const offsetParam = `$${params.push(offset)}`;
+    sql = `select ${returning} from ${table} t ${where} ${orderClause(url.searchParams.get('order'))} limit ${limitParam} offset ${offsetParam}`;
     if (prefer.includes('count=exact')) {
-      const { rows } = await tx.query<{ n: number }>(`select count(*)::int as n from ${table} t ${where}`, params);
+      const { rows } = await tx.query<{ n: number }>(`select count(*)::int as n from ${table} t ${where}`, countParams);
       headers['content-range'] = `*/${rows[0].n}`;
     }
   } else if (req.method === 'DELETE') {
@@ -168,6 +226,7 @@ async function answerRest(tx: Transaction, req: IncomingMessage, url: URL, body:
   } else {
     // Postgres converts the JSON to the column types itself.
     const columns = Object.keys(body).map(identifier);
+    if (columns.length === 0) throw unsupported('an empty body');
     const record = `json_populate_record(null::${table}, $${params.push(JSON.stringify(body))}::json)`;
     sql = req.method === 'POST'
       ? `insert into ${table} as t (${columns}) select ${columns} from ${record} returning ${returning}`
@@ -195,13 +254,40 @@ export async function createDemoSupabase() {
     const url = new URL(req.url ?? '/', 'http://localhost');
     let answer: Answer;
     try {
-      req.setEncoding('utf8'); // Without it, a character split between two chunks breaks.
-      let text = '';
-      for await (const chunk of req) text += chunk;
-      const body = text ? JSON.parse(text) : {};
+      if (!isAllowedOrigin(req)) {
+        throw new ApiError(403, 'forbidden_origin', 'Cross-origin requests are not allowed by the local demo server');
+      }
+      const isAuth = url.pathname.startsWith('/auth/v1/');
+      const method = req.method ?? '';
+      if (isAuth ? method !== 'POST' : !ALLOWED_REST_METHODS.has(method)) {
+        throw new ApiError(405, 'method_not_allowed', `Method ${method} is not allowed`);
+      }
+      let body: Record<string, unknown> = {};
+      if (method === 'POST' || method === 'PATCH') {
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        for await (const chunk of req) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += buf.length;
+          if (totalBytes > MAX_BODY_BYTES) throw new ApiError(413, 'payload_too_large', 'Request body is too large');
+          chunks.push(buf);
+        }
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (text) {
+          const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+          if (contentType && !contentType.includes('application/json')) {
+            throw new ApiError(415, 'unsupported_media_type', 'Expected application/json body');
+          }
+          const parsed: unknown = JSON.parse(text);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw unsupported('non-object JSON bodies');
+          }
+          body = parsed as Record<string, unknown>;
+        }
+      }
 
-      answer = url.pathname.startsWith('/auth/v1/')
-        ? answerAuth(url.pathname.replace('/auth/v1/', ''))
+      answer = isAuth
+        ? answerAuth(req.method, url.pathname.replace('/auth/v1/', ''))
         : await db.transaction(async tx => {
             await tx.exec(`set local role authenticated; set local request.jwt.claim.sub = '${USER_ID}'`);
             return answerRest(tx, req, url, body);

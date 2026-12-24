@@ -4,10 +4,11 @@ What SocialSync is working on, in order. There are no dates: items move up as th
 
 ## Done: merged, not deployed yet
 
-All of this is on the default branch. It was merged and tested as a whole in [#47](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/47).
+All of this is on the default branch. Most items were merged and tested as a whole in [#47](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/47), followed by demo mode, setup docs, and table grants in [#49](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/49).
 
 | Outcome | Tracked in | Done when |
 | --- | --- | --- |
+| Try the app without accounts and set up new Supabase projects cleanly | [#49](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/49) | `npm run demo` runs against in-memory Postgres; `schema.sql` grants table access for post–30 May 2026 projects |
 | Drafts follow the review policy, and stale queue actions are refused | [#4](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/4) · [#42](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/42) | Templates and unusable model replies always need review; a draft changed elsewhere is not approved unseen |
 | Occasions show on the right day and the app works without browser notifications | [#8](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/8) · [#10](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/10) | Recurrence checked in three time zones; reminders never crash a page |
 | Losing the network never costs you your account | [#39](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/39) | A failed sign-in refresh keeps the saved account; a new one is created only on a first run or by choice |

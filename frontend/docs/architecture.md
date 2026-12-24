@@ -2,7 +2,7 @@
 
 ## 1. System Overview
 
-SocialSync is a React-based Progressive Web App (PWA) designed to manage relationships through "High-Touch" interactions. It uses a **BLoC (Business Logic Component)** pattern to separate UI from business logic and communicates with Supabase data through a dedicated **SDK Layer**.
+SocialSync is a React-based Progressive Web App (PWA) designed to help people keep up with personal contacts and recurring occasions. It uses a **BLoC (Business Logic Component)** pattern to separate UI from business logic and communicates with Supabase data through a dedicated **SDK Layer**.
 
 ```mermaid
 graph TD
@@ -46,7 +46,7 @@ The SDK layer consists of static classes that every read and write goes through.
 
 - **Data Mapping**: Transforming Snake_case (DB) <-> CamelCase (Frontend).
 - **Error Handling**: Catching Supabase errors and returning standardized result objects.
-- **Telemetry**: Timing each call and logging it to the browser console in development. Nothing is sent anywhere.
+- **Telemetry**: Timing each call and logging timings/events to the browser console in development; errors are logged via `logger.error` in development and production. Nothing is sent anywhere.
 - **Business Calculations**: Applying logic like `healthScore` calculation on fetch.
 
 ## 4. AI Integration Flow
@@ -56,20 +56,23 @@ The SDK layer consists of static classes that every read and write goes through.
 ```mermaid
 sequenceDiagram
     participant UI as Contacts or Dashboard
-    participant Bloc as MessagesBloc
+    participant Bloc as useMessages (useDrafts)
     participant SDK as MessagesSDK
-    participant AI as LLMService
+    participant AI as llm.service.ts
+    participant Policy as determineDraftStatus
     participant DB as Supabase
 
     UI->>Bloc: generateDraft(contactId)
-    Bloc->>SDK: generateDraft(contactId)
-    SDK->>DB: Fetch Contact & Event Context
-    DB-->>SDK: Contact Context
+    Bloc->>SDK: generateDraft(contactId, eventId?)
+    SDK->>DB: Fetch Contact & optional Event
+    DB-->>SDK: Contact (& Event)
     SDK->>AI: generateDraftContent(contact, event)
-    AI-->>SDK: { content, rationale }
+    AI-->>SDK: { content, rationale, modelUsed }
+    SDK->>Policy: determineDraftStatus(policy, event, modelUsed)
+    Policy-->>SDK: status
     SDK->>DB: insert into message_queue
     DB-->>SDK: Draft Record
-    SDK-->>Bloc: DraftWithContext
+    SDK-->>Bloc: SDKResponse<DraftWithContext>
     Bloc-->>UI: Update State
 ```
 
@@ -110,8 +113,8 @@ src/
 
 ### BLoC hooks per domain
 
-Each domain (account, contacts, events, interactions, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and the pure helpers it uses, such as `sortContacts` or `getEventsInRange`. This keeps components presentational and lets logic be tested on its own: pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Components do not import `services/`; pages reach data through a bloc. `App.tsx` is the exception: it signs in through `supabase.service.ts` before any page loads.
+Each domain (account, contacts, events, interactions, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and the pure helpers it uses, such as `sortContacts` or `getEventsInRange`. This keeps components presentational and lets logic be tested on its own: pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Components do not import `services/`; pages reach data through a bloc. Exceptions: `App.tsx` imports `supabase.service.ts` (session gate) and `llm.service.ts` (`isLLMConfigured`), and `hooks/useRealtime.ts` subscribes to Supabase Realtime.
 
 ### Layered approval policy
 
-Whether a draft needs review is decided in layers: an event's override first, then the contact's default policy, then the event's significance. This gives control over a single occasion, sensible defaults per contact, and a safe fallback: unknown values go to review, and the low-risk policy approves only low- or medium-significance events. Fallback templates always need review. The exact rules are in the [approval policy](../../docs/automation_policy.md) and `src/utils/automation-policy.ts`.
+Approval evaluates event override, then contact default policy, then event significance, and fails closed to review for fallback templates or missing model provenance. See the authoritative rules in [docs/automation_policy.md](../../docs/automation_policy.md) and `src/utils/automation-policy.ts`.

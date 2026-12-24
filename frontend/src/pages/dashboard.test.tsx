@@ -112,6 +112,8 @@ describe('Dashboard when contacts or drafts fail to load', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Could not load contacts: Network error');
+    expect(screen.queryAllByText('N/A')).toHaveLength(0);
+    expect(screen.getAllByText('–').length).toBeGreaterThanOrEqual(3);
     for (const goodNews of [
       'All relationships healthy', 'Add contacts to start', 'Add contacts to track', 'No contacts yet', '0 contacts', /Nobody is due/,
     ]) {

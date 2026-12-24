@@ -1,20 +1,10 @@
 import { motion } from 'framer-motion'
-import { ContactPlanet } from './contact-planet'
+import { ContactPlanet, type OrbitContact } from './contact-planet'
 import { Sparkles } from 'lucide-react'
 
-interface Contact {
-  id: string
-  fullName: string
-  nickname?: string
-  avatarUrl?: string
-  healthScore: number
-  intimacyLevel: number
-  relationType: string
-}
-
 interface OrbitViewProps {
-  contacts: Contact[]
-  onContactClick?: (contact: Contact) => void
+  contacts: OrbitContact[]
+  onContactClick?: (contact: OrbitContact) => void
 }
 
 export function OrbitView({ contacts, onContactClick }: OrbitViewProps) {

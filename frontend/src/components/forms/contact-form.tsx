@@ -394,9 +394,11 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
               onChange={(e) => {
                 const newLevel = Number(e.target.value);
                 setIntimacyLevel(newLevel);
-                // Suggest policy based on new level
-                const suggested = suggestAutoPolicy(newLevel);
-                setDefaultAutoPolicy(suggested);
+                // Only suggest a policy for new contacts so editing intimacy never
+                // silently overrides an existing contact's review setting.
+                if (!editContact) {
+                  setDefaultAutoPolicy(suggestAutoPolicy(newLevel));
+                }
               }}
               className="w-full accent-neon-violet"
             />

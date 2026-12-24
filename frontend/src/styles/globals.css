@@ -102,26 +102,6 @@
   }
 
   /* ============================================
-     Status Indicators
-     ============================================ */
-  .status-dot {
-    @apply w-2 h-2 rounded-full;
-  }
-
-  .status-healthy {
-    @apply bg-cyber-emerald shadow-neon-emerald;
-  }
-
-  .status-warning {
-    @apply bg-solar-amber;
-    box-shadow: 0 0 12px rgba(251, 191, 36, 0.4);
-  }
-
-  .status-danger {
-    @apply bg-toxic-rose shadow-neon-rose animate-glow-pulse;
-  }
-
-  /* ============================================
      Health Bar
      ============================================ */
   .health-bar {
@@ -157,19 +137,6 @@
   }
 
   /* ============================================
-     Timeline
-     ============================================ */
-  .timeline-line {
-    @apply absolute left-1/2 w-0.5 bg-gradient-to-b from-neon-violet/50 to-transparent;
-    transform: translateX(-50%);
-  }
-
-  .timeline-marker {
-    @apply w-3 h-3 rounded-full bg-neon-violet;
-    @apply shadow-neon-violet;
-  }
-
-  /* ============================================
      Sticky Glass Headers
      ============================================ */
   .sticky-glass {
@@ -196,27 +163,6 @@
     box-shadow: 0 0 30px rgba(167, 139, 250, 0.2);
   }
 
-  /* ============================================
-     Glitch Effect
-     ============================================ */
-  .glitch-hover:hover {
-    animation: glitch 0.3s ease-in-out;
-  }
-
-  /* ============================================
-     Glow Text
-     ============================================ */
-  .text-glow {
-    text-shadow: 0 0 20px rgba(167, 139, 250, 0.5);
-  }
-
-  .text-glow-emerald {
-    text-shadow: 0 0 20px rgba(52, 211, 153, 0.5);
-  }
-
-  .text-glow-rose {
-    text-shadow: 0 0 20px rgba(251, 113, 133, 0.5);
-  }
 }
 
 /* Utility Layer */
@@ -225,16 +171,6 @@
   .gradient-text {
     @apply bg-clip-text text-transparent;
     @apply bg-gradient-to-r from-neon-violet to-cyber-emerald;
-  }
-
-  /* Hide scrollbar but keep functionality */
-  .scrollbar-hide {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
-  }
-
-  .scrollbar-hide::-webkit-scrollbar {
-    display: none;
   }
 
   /* Smooth page transitions */

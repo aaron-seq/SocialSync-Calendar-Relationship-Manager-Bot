@@ -10,7 +10,7 @@
  * - All buttons are wired up and functional
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { GlassCard, ClickableGlassCard } from '@/components/ui/glass-card';
@@ -210,6 +210,16 @@ export function Contacts() {
     select(contact as Contact);
   };
   
+  const mountedRef = useRef(true);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (redirectTimerRef.current !== null) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
   const handleSendMessage = async () => {
     if (!selectedContact) return;
     
@@ -217,9 +227,12 @@ export function Contacts() {
     
     try {
       await generateDraft(selectedContact.id);
+      if (!mountedRef.current) return;
       addToast({ type: 'success', message: 'Draft created! Redirecting to War Room...' });
-      setTimeout(() => navigate('/review'), 1000);
+      if (redirectTimerRef.current !== null) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => navigate('/review'), 1000);
     } catch (err) {
+      if (!mountedRef.current) return;
       addToast({ type: 'error', message: (err as Error).message || 'Failed to generate draft' });
     }
   };
