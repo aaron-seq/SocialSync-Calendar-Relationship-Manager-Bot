@@ -16,7 +16,7 @@
 
 ## Try the demo
 
-You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22.13 or later in the Node 22 line. You don't need an account or an API key.
+You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22.13 or later (see `engines` in [`frontend/package.json`](frontend/package.json)). You don't need an account or an API key.
 
 ```sh
 git clone https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot.git socialsync
@@ -69,7 +69,7 @@ You should see an empty Orbit page that says **No contacts yet**. If not, see [T
 > [!WARNING]
 > Never put a secret key (`sb_secret_…` or `service_role`) in `.env`. Everything in that file that starts with `VITE_` ends up in the browser, where anyone who can open your site can read it. That includes the optional `VITE_GROQ_API_KEY`, so use it only on your own computer until [#5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5) is done.
 
-A project made from an earlier `schema.sql` needs the files in [`database/migrations`](database/migrations), in order.
+A project made from an earlier `schema.sql` needs the files in [`database/migrations`](database/migrations), in order. Projects created since 30 May 2026 from an older `schema.sql` also need the `grant` under section 11 of [`database/schema.sql`](database/schema.sql) (see [Troubleshooting](#troubleshooting)).
 
 ## How it works
 

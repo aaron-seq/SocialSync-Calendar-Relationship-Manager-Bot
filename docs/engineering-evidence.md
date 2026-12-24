@@ -32,7 +32,7 @@ Supabase gave the API roles access to every new table until 30 May 2026; since t
 
 - `@electric-sql/pglite` (development only) is Postgres compiled to WebAssembly. `npm run demo` runs `database/schema.sql` in it, so the demo and its test use the real tables and row-level security without Docker or an account.
 - Vite stays on 6 and Vitest moves with its coverage provider. Vitest 4 reports only executed files by default, so the coverage config lists the application source explicitly. [Vitest 4 migration](https://v4.vitest.dev/guide/migration.html)
-- jsdom 25 depends on parse5 7, which has no fixed release for [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84). jsdom 29 allows the fixed parse5 8.1.1 and runs on the Node 22.13 that this project requires. Only tests use it.
+- jsdom 25 depends on parse5 7, which has no fixed release for [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84). jsdom 29 allows the fixed parse5 8.1.1 and matches the `engines.node` range in `frontend/package.json` (`^20.19.0 || ^22.13.0 || >=24.0.0`; CI runs Node 22). Only tests use it.
 - Windows Application Control can block Rollup's native binary, which stops Vite and Vitest from starting. That is a policy on the machine, not a fault in the lockfile, and it can change from day to day; CI on Linux is the reference.
 - An audit result describes known advisories for the locked versions on one day. It does not show that the app is safe.
 

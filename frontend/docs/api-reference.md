@@ -1,6 +1,12 @@
 # API Reference
 
-This document outlines the core SDK methods available for interacting with the backend.
+This document outlines the core table-wrapping SDK methods. Session/auth helpers live in `src/services/supabase.service.ts`, and Groq/template draft generation lives in `src/services/llm.service.ts`. All SDK methods return `Promise<SDKResponse<T>>`, where:
+
+```typescript
+type SDKResponse<T> =
+  | { success: true; data: T; error: null }
+  | { success: false; data: null; error: Error };
+```
 
 ## 1. ContactsSDK (`src/services/contactsSDK.ts`)
 
@@ -21,7 +27,7 @@ Creates a new contact record.
 
 Contact rows no longer log touchpoints; use `InteractionsSDK` below.
 
-## 1a. InteractionsSDK (`src/services/interactionsSDK.ts`)
+## 2. InteractionsSDK (`src/services/interactionsSDK.ts`)
 
 The touchpoint log over `interaction_logs`. It keeps `contacts.last_interaction_date` in step, which the health score and cadence read. A `NOTE` is a memo, not a touchpoint, and never changes that date. Summaries are personal notes and are never added to LLM prompts.
 
@@ -35,7 +41,7 @@ The newest `limit` logs for one contact, newest first.
 
 Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact. The update only moves the date forward, so a back-dated log never moves it back. If the contact update fails the new log is deleted again and an error is returned. If that delete fails too, the log stays and the error is an `InteractionNotSyncedError`.
 
-- **Returns**: `Promise<SDKResponse<InteractionLog & { previousLastInteractionDate? }>>`. The extra field is the contact's date from before the log; pass it to `remove` as `restoreTo` to undo.
+- **Returns**: `Promise<SDKResponse<InteractionLog & { previousLastInteractionDate?: string | null }>>`. The extra field is the contact's date from before the log; pass it to `remove` as `restoreTo` to undo.
 
 ### `remove(id: string, { restoreTo? })`
 
@@ -43,11 +49,11 @@ Updates the contact, then deletes the log, and puts the contact's date back if t
 
 - **Returns**: `Promise<SDKResponse<{ contactId, interactionDate }>>` for the removed log
 
-## 2. EventsSDK (`src/services/eventsSDK.ts`)
+## 3. EventsSDK (`src/services/eventsSDK.ts`)
 
-### `getEvents(startDate, endDate)`
+### `getEvents(startDate?: Date, endDate?: Date)`
 
-Fetches events and expands recurring events over both inclusive local calendar dates. Database date-only values stay on the same calendar day. Weekly and monthly expansion starts near the requested range. Short months use their last day for an anchor such as the 31st, and later months restore the anchor when possible. Annual February 29 occurrences use March 1 in non-leap years. Annual occasions can still appear before the anchor year.
+Fetches events and expands recurring events over both inclusive local calendar dates (defaults to `now - 1 month` through `now + 1 year`). Database date-only values stay on the same calendar day. See [engineering-evidence.md](../../docs/engineering-evidence.md#recurring-dates) for clamping and leap-day rules.
 
 - **Returns**: `Promise<SDKResponse<EventWithContact[]>>`
 
@@ -63,16 +69,16 @@ Creates a new event (one-time or recurring).
 
 Deletes the stored event, which removes the whole series of a recurring one. Fails when no row was deleted.
 
-## 3. MessagesSDK (`src/services/messagesSDK.ts`)
+## 4. MessagesSDK (`src/services/messagesSDK.ts`)
 
 ### `generateDraft(contactId: string, eventId?: string)`
 
-Uses `llm.service.ts` (Groq, with a template fallback) to generate a draft from contact and optional event context. The event must be accessible and belong to the specified contact. Failed context lookup or unsuccessful/empty generation returns an error without saving.
+Uses `llm.service.ts` (Groq with bounded prompt data tags, sanitized errors, and a template fallback) to generate a draft from contact and optional event context. The event must be accessible and belong to the specified contact. Failed context lookup or unsuccessful/empty generation returns an error without saving.
 
 - **Returns**: `Promise<SDKResponse<DraftWithContext>>`
-- **Approval**: Applies event override → contact default → significance. Templates and missing model provenance always require review. See [approval policy](../../docs/automation_policy.md).
+- **Approval**: See [docs/automation_policy.md](../../docs/automation_policy.md) for the full rule matrix.
 - **Context**: Returned data includes `contactName`, `contactAvatar`, `healthScore`, and optional `eventType`/`eventName` for immediate rendering.
-- **Scheduling**: Retains the stored event date (or generation time for an ad-hoc draft); recurring-occurrence selection and a delivery worker are not implemented by this method.
+- **Scheduling**: Retains the stored event date (or generation time for an ad-hoc draft); recurring-occurrence selection and a delivery worker are not implemented.
 
 The UI currently generates ad-hoc check-ins. Call the SDK with a stored event UUID to use event context; virtual IDs from recurrence expansion are not stored UUIDs.
 
@@ -82,15 +88,13 @@ Fetches all drafts with status `WAITING_FOR_REVIEW` or `APPROVED_WAITING`.
 
 ### `approveDraft(draftId, updatedAt)`, `updateDraft(draftId, content)`, `rejectDraft(draftId)`
 
-Approval requires `WAITING_FOR_REVIEW` and an `updatedAt` equal to the one loaded with the draft, so text changed in another tab is not approved unseen. `updateDraft` returns the new `updatedAt`. Edit/cancel accept review or approved drafts; editing trims nonblank content and resets approval. Each update filters by ID and allowed status and checks that exactly one row was returned. Missing/inaccessible/ineligible drafts return failure instead of success. Two edits at the same time are not detected; the last one wins.
+See [Queue actions](../../docs/automation_policy.md#queue-actions) for allowed state transitions, optimistic `updatedAt` approval checks, and concurrency limits.
 
 ### `markSent(draftId)`, `undoMarkSent(draftId)`
 
-Return `Promise<SDKResponse<void>>`. `markSent` takes an approved draft to `SENT` and logs one interaction for the contact; `undoMarkSent` takes both back. Each is one database transaction and needs `database/migrations/0002_mark_draft_sent.sql` on older projects.
+Return `Promise<SDKResponse<void>>`. Transactional RPC wrappers (`database/migrations/0002_mark_draft_sent.sql` on older projects); see [ADR 0002](../../docs/adr/0002-sent-means-the-user-sent-it.md).
 
-The app never sends messages. `SENT` means the user said they sent it.
-
-## 4. AccountSDK (`src/services/accountSDK.ts`)
+## 5. AccountSDK (`src/services/accountSDK.ts`)
 
 ### `exportAll()`
 
@@ -100,7 +104,9 @@ Reads every row the signed-in user owns. Any failed read, or a row count that di
 
 Deletes all of those rows in one database transaction (`delete_my_data`, from `database/migrations/0003_delete_my_data.sql` on older projects). Succeeds only when the server returns the caller's own ID. Safe to call again after a failure.
 
-## Data Types
+## Data Types (excerpts)
+
+Full definitions for `Contact`, `Event`, `EventWithContact`, `InteractionLog`, `DraftWithContext`, and `AccountExport` live in [`src/types/index.ts`](../src/types/index.ts).
 
 ### `Contact`
 
