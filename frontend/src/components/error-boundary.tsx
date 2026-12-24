@@ -63,9 +63,6 @@ export class ErrorBoundary extends Component<Props, State> {
     });
 
     this.setState({ errorInfo });
-
-    // In production, send to error monitoring service
-    // Example: Sentry.captureException(error, { extra: errorInfo });
   }
 
   handleRetry = (): void => {

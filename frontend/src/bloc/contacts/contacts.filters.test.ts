@@ -47,6 +47,7 @@ describe('filterContactsByQuery (search)', () => {
   });
 
   it('returns everyone for an empty query and nobody for a miss', () => {
+    expect(filterContactsByQuery(all, '')).toBe(all);
     expect(filterContactsByQuery(all, '   ')).toBe(all);
     expect(filterContactsByQuery(all, 'zzz')).toEqual([]);
   });

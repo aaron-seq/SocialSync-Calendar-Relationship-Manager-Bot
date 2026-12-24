@@ -103,13 +103,14 @@ describe('Contacts page: touchpoint log', () => {
     expect(within(timelineList).getByText('Call')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith('l1'));
     expect(await screen.findByText('Contact log deleted')).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledWith('l1');
 
     expect(screen.getByText('Message sent via SMS, today')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'MEETING' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+    expect(await screen.findByText(/Logged/)).toBeInTheDocument();
     expect(quickLog).toHaveBeenCalledWith(base, { interactionType: 'MEETING', summary: undefined });
   });
 });
@@ -304,7 +305,7 @@ describe('Contacts page: deleting a contact', () => {
 });
 
 describe('Contacts page: failures', () => {
-  it('shows the load error with Retry instead of an empty network', () => {
+  it('shows the load error with Retry instead of an empty network', async () => {
     vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [], error: 'offline' });
     renderPage();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load contacts: offline');
@@ -312,6 +313,7 @@ describe('Contacts page: failures', () => {
     expect(screen.queryByText(/in your network/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
   });
 
   it('shows why a draft could not be generated', async () => {

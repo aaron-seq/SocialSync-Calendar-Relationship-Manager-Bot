@@ -24,10 +24,10 @@ describe('InteractionTimeline', () => {
     expect(within(items[1]).getByText('Message sent')).toBeInTheDocument();
   });
 
-  it('deletes one entry', () => {
+  it('deletes one entry', async () => {
     const onDelete = vi.fn();
     render(<InteractionTimeline logs={logs} onRetry={vi.fn()} onDelete={onDelete} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' })); });
     expect(onDelete).toHaveBeenCalledWith('l2');
   });
 

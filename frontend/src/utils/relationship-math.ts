@@ -6,7 +6,7 @@ import { differenceInDays, parseISO } from 'date-fns';
  * level counts as 5. The score stays at 100 while days since last contact is
  * at most this value: 1 -> 54.5, 5 -> 32.5, 10 -> 5 (never below 2).
  */
-export function idealFrequencyDays(intimacy: number): number {
+function idealFrequencyDays(intimacy: number): number {
   return Math.max(2, 60 - ((intimacy || 5) * 5.5));
 }
 
@@ -78,13 +78,4 @@ export function suggestAutoPolicy(intimacy: number): 'ALWAYS_REVIEW' | 'AUTO_SEN
  */
 export function getFrequencyDescription(intimacy: number): string {
   return `About every ${cadenceDays(intimacy)} days`;
-}
-
-/**
- * Returns a color class based on health score.
- */
-export function getHealthColorClass(score: number): string {
-  if (score >= 80) return 'text-cyber-emerald';
-  if (score >= 50) return 'text-solar-amber';
-  return 'text-toxic-rose';
 }

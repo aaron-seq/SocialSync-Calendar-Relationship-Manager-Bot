@@ -1,18 +1,14 @@
 import { motion } from 'framer-motion'
-import { cn, getHealthColor, calculateOrbitDistance } from '@/lib/utils'
+import { cn, getHealthColor, calculateOrbitDistance, safeImageUrl } from '@/lib/utils'
+import type { Contact } from '@/types'
 
-interface Contact {
-  id: string
-  fullName: string
-  nickname?: string
-  avatarUrl?: string
-  healthScore: number
-  intimacyLevel: number
-  relationType: string
-}
+export type OrbitContact = Pick<
+  Contact,
+  'id' | 'fullName' | 'nickname' | 'avatarUrl' | 'healthScore' | 'intimacyLevel' | 'relationType'
+>
 
 interface ContactPlanetProps {
-  contact: Contact
+  contact: OrbitContact
   index: number
   totalContacts: number
   onClick?: () => void
@@ -22,6 +18,7 @@ export function ContactPlanet({ contact, index, totalContacts, onClick }: Contac
   const isCritical = contact.healthScore < 40
   const healthColor = getHealthColor(contact.healthScore)
   const orbitDistance = calculateOrbitDistance(contact.healthScore, contact.intimacyLevel)
+  const safeAvatarUrl = safeImageUrl(contact.avatarUrl)
   
   // Calculate position on orbit
   const angle = (index / totalContacts) * 360
@@ -32,7 +29,7 @@ export function ContactPlanet({ contact, index, totalContacts, onClick }: Contac
   
   return (
     <motion.div
-      className="absolute cursor-pointer"
+      className="group absolute cursor-pointer"
       style={{
         left: `calc(50% + ${Math.cos(angleRad) * orbitDistance}px)`,
         top: `calc(50% + ${Math.sin(angleRad) * orbitDistance}px)`,
@@ -59,10 +56,12 @@ export function ContactPlanet({ contact, index, totalContacts, onClick }: Contac
               : 'border-moon-dust/30'
         )}
       >
-        {contact.avatarUrl ? (
+        {safeAvatarUrl ? (
           <img
-            src={contact.avatarUrl}
+            src={safeAvatarUrl}
             alt={contact.fullName}
+            referrerPolicy="no-referrer"
+            loading="lazy"
             className="w-full h-full rounded-full object-cover opacity-90"
           />
         ) : (
