@@ -270,10 +270,20 @@ describe('requests without a session', () => {
     const { data, error } = await settle(Promise.resolve(getSupabaseClient().from('contacts').select()));
     expect({ data, error }).toEqual({ data: [], error: null });
   });
+
+  it('fails an anon-key read passed as a Request object', async () => {
+    const { getSupabaseClient } = await load();
+    const client = getSupabaseClient();
+    const capturedFetch = (client as unknown as { rest: { fetch: typeof fetch } }).rest.fetch;
+    const req = new Request(`https://p${project}.supabase.test/rest/v1/contacts`, {
+      headers: { Authorization: `Bearer ${ANON_KEY}` },
+    });
+    await expect(capturedFetch(req)).rejects.toThrow(/no valid session/i);
+  });
 });
 
 describe('clearLocalAccount', () => {
-  const cacheNames = ['socialsync-v2', 'old'];
+  const cacheNames = ['socialsync-v2', 'socialsync-old', 'another-app-cache'];
   const deleteCache = vi.fn(async (_name: string) => true);
 
   beforeEach(() => {
@@ -283,7 +293,7 @@ describe('clearLocalAccount', () => {
     answer = path => (path === '/auth/v1/signup' ? json(200, session('new-user')) : new Response(null, { status: 204 }));
   });
 
-  it('clears the caches, the app keys and the session, so the next load is a first run', async () => {
+  it('clears only socialsync caches, the app keys and the session, so the next load is a first run', async () => {
     const service = await load();
     await settle(service.ensureSession());
     localStorage.setItem('socialsync:reminded:e1:2026-12-22:1', 'x');
@@ -293,13 +303,30 @@ describe('clearLocalAccount', () => {
 
     await settle(service.clearLocalAccount());
 
-    expect(deleteCache.mock.calls.map(([name]) => name)).toEqual(cacheNames);
+    expect(deleteCache.mock.calls.map(([name]) => name)).toEqual(['socialsync-v2', 'socialsync-old']);
     expect(Object.keys(localStorage)).toEqual(['another-app']);
     // This tab ended the session itself: that isn't a lost session.
     expect(lost).not.toHaveBeenCalled();
 
     const next = await load();
     expect(await settle(next.ensureSession())).toEqual({ success: true, data: 'new-user' });
+  });
+
+  it('reports a later session loss if the same client is reused after clearLocalAccount succeeds', async () => {
+    const service = await load();
+    await settle(service.ensureSession());
+    const seen: (string | null)[] = [];
+    service.onSessionChange(userId => seen.push(userId));
+
+    await settle(service.clearLocalAccount());
+    store(session('second-user'));
+    await settle(service.getSupabaseClient().auth.setSession({
+      access_token: session('second-user').access_token,
+      refresh_token: 'refresh-second-user',
+    }));
+    answer = refused;
+    await settle(service.getSupabaseClient().auth.refreshSession());
+    expect(seen[seen.length - 1]).toBeNull();
   });
 
   it('rejects when the session could not be ended, and reports a later loss again', async () => {

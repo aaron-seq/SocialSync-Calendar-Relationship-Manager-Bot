@@ -157,14 +157,16 @@ describe('service worker caching', () => {
     expect(self.skipWaiting).toHaveBeenCalled();
   });
 
-  it('deletes older caches on activate and takes control of open tabs', async () => {
+  it('deletes only older socialsync caches on activate and takes control of open tabs', async () => {
     const { listeners, caches, self } = await loadWorker();
+    caches.keys.mockResolvedValue(['socialsync-v1', 'socialsync-v2', 'socialsync-v3', 'other-app-v1']);
     let pending: Promise<unknown> = Promise.resolve();
     listeners.activate({ waitUntil: (p) => { pending = p; } });
     await pending;
     expect(caches.delete).toHaveBeenCalledWith('socialsync-v1');
     expect(caches.delete).toHaveBeenCalledWith('socialsync-v2');
     expect(caches.delete).not.toHaveBeenCalledWith('socialsync-v3');
+    expect(caches.delete).not.toHaveBeenCalledWith('other-app-v1');
     expect(self.clients.claim).toHaveBeenCalled();
   });
 });
@@ -211,5 +213,18 @@ describe('service worker push', () => {
     const { listeners, self } = await loadWorker();
     listeners.push({ data: null });
     expect(self.registration.showNotification).not.toHaveBeenCalled();
+  });
+
+  it('bounds and coerces push title and body strings', async () => {
+    const shown = await push(JSON.stringify({
+      title: 'T'.repeat(200),
+      body: 'B'.repeat(500),
+    }));
+    expect(shown.title.length).toBeLessThanOrEqual(100);
+    expect(shown.body.length).toBeLessThanOrEqual(300);
+
+    const nonString = await push(JSON.stringify({ title: 123, body: { nested: true } }));
+    expect(nonString.title).toBe('SocialSync');
+    expect(nonString.body).toBe('');
   });
 });

@@ -17,7 +17,7 @@ trap cleanup EXIT
 
 initdb -D "$work/data" -U postgres --auth=trust >/dev/null
 echo "wal_level = logical" >> "$work/data/postgresql.conf"
-pg_ctl -D "$work/data" -o "-p $port -k $work -c listen_addresses=''" -l "$work/log" -w start >/dev/null
+pg_ctl -D "$work/data" -o "-p $port -k '$work' -c listen_addresses=''" -l "$work/log" -w start >/dev/null
 
 run() { psql -X -q -v ON_ERROR_STOP=1 -h "$work" -p "$port" -U postgres -d postgres "$@"; }
 

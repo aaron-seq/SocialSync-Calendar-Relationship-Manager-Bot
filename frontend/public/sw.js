@@ -1,5 +1,6 @@
-// Bumping the name makes the activate handler delete older caches.
-const CACHE_NAME = 'socialsync-v3';
+// Bumping the name makes the activate handler delete older SocialSync caches.
+const CACHE_PREFIX = 'socialsync-';
+const CACHE_NAME = `${CACHE_PREFIX}v3`;
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
@@ -61,11 +62,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheWhitelist.indexOf(cacheName) === -1) {
-            return caches.delete(cacheName);
-          }
-        })
+        cacheNames
+          .filter((cacheName) => cacheName.startsWith(CACHE_PREFIX) && cacheWhitelist.indexOf(cacheName) === -1)
+          .map((cacheName) => caches.delete(cacheName))
       );
     }).then(() => self.clients.claim())
   );
@@ -83,8 +82,13 @@ self.addEventListener('push', function(event) {
     // Plain text, or JSON that is only a string, number or null.
     if (data === null || typeof data !== 'object') data = { body: String(data ?? '') };
 
+    const title = typeof data.title === 'string' && data.title.trim()
+      ? data.title.slice(0, 100)
+      : 'SocialSync';
+    const body = data.body === undefined ? undefined : typeof data.body === 'string' ? data.body.slice(0, 300) : '';
+
     const options = {
-      body: data.body,
+      body,
       // Same-origin paths only. "//host" and "/\host" name another host, and
       // URL parsing drops tabs and newlines, so "/<tab>/host" does too.
       icon: /^\/(?![/\\])[^\t\r\n]*$/.test(data.icon) ? data.icon : '/icon-192.png',
@@ -96,7 +100,7 @@ self.addEventListener('push', function(event) {
       }
     };
     event.waitUntil(
-      self.registration.showNotification(data.title || 'SocialSync', options)
+      self.registration.showNotification(title, options)
     );
   }
 });

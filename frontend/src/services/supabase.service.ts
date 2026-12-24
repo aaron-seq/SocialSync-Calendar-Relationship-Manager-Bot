@@ -11,8 +11,11 @@ import type { Result } from '@/types';
 // CONFIGURATION
 // =============================================================================
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim();
+const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+
+/** Prefix of every local storage and Cache Storage key this app writes itself. */
+const CACHE_PREFIX = 'socialsync-';
 
 // Client initialization
 // =============================================================================
@@ -74,18 +77,29 @@ const SIGN_UP_TIMEOUT_MS = 30_000;
  *   late answer cannot replace the account the retry made.
  */
 const supabaseFetch: typeof fetch = async (input, init) => {
-  const url = String(input);
+  const url = input instanceof Request ? input.url : String(input);
+  const headers = new Headers(input instanceof Request ? input.headers : undefined);
+  if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+
   if (
     url.includes('/rest/v1/') &&
-    new Headers(init?.headers).get('Authorization') === `Bearer ${SUPABASE_ANON_KEY}`
+    headers.get('Authorization') === `Bearer ${SUPABASE_ANON_KEY}`
   ) {
     throw new Error('No valid session. Check your connection and try again.');
   }
 
   if (url.includes('/auth/v1/signup')) {
     const giveUp = new AbortController();
-    setTimeout(() => giveUp.abort(new Error('The sign-in service did not answer in time')), SIGN_UP_TIMEOUT_MS);
-    return fetch(input, { ...init, signal: giveUp.signal });
+    const timer = setTimeout(() => giveUp.abort(new Error('The sign-in service did not answer in time')), SIGN_UP_TIMEOUT_MS);
+    const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal = callerSignal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([callerSignal, giveUp.signal])
+      : giveUp.signal;
+    try {
+      return await fetch(input, { ...init, signal });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   const response = await fetch(input, init);
@@ -144,9 +158,13 @@ export function getSupabaseClient(): SupabaseClient {
 /** How long to wait for a session before offering Retry. auth-js itself keeps trying for about 50 s. */
 const SESSION_TIMEOUT_MS = 10_000;
 
-function sessionTimeout(): Promise<never> {
-  return new Promise((_resolve, reject) => {
-    setTimeout(() => reject(new Error('The sign-in service did not answer in time')), SESSION_TIMEOUT_MS);
+function withSessionTimeout<T>(task: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('The sign-in service did not answer in time')), SESSION_TIMEOUT_MS);
+  });
+  return Promise.race([task, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
   });
 }
 
@@ -179,10 +197,7 @@ export async function ensureSession({ startFresh = false } = {}): Promise<Result
   try {
     const client = getSupabaseClient();
 
-    const { data: existing, error: sessionError } = await Promise.race([
-      client.auth.getSession(),
-      sessionTimeout(),
-    ]);
+    const { data: existing, error: sessionError } = await withSessionTimeout(client.auth.getSession());
     if (existing.session?.user?.id) {
       rememberAccount();
       return { success: true, data: existing.session.user.id };
@@ -259,16 +274,19 @@ export function onSessionChange(callback: (userId: string | null) => void): () =
  */
 export async function clearLocalAccount(): Promise<void> {
   if (typeof caches !== 'undefined') {
-    for (const name of await caches.keys()) await caches.delete(name);
+    for (const name of await caches.keys()) {
+      if (name.startsWith(CACHE_PREFIX)) await caches.delete(name);
+    }
   }
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith(APP_KEY_PREFIX)) localStorage.removeItem(key);
   }
 
   endingSession = true;
-  const { error } = await getSupabaseClient().auth.signOut({ scope: 'local' });
-  if (error) {
+  try {
+    const { error } = await getSupabaseClient().auth.signOut({ scope: 'local' });
+    if (error) throw error;
+  } finally {
     endingSession = false;
-    throw error;
   }
 }

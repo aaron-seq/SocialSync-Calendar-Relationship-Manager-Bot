@@ -110,3 +110,29 @@ it('refuses a request it does not understand instead of guessing', async () => {
   expect(answer.status).toBe(400);
   expect((await answer.json()).message).toContain('ilike');
 });
+
+it('rejects cross-origin mutations, unsupported methods, bad limits, and unknown embeds', async () => {
+  const base = import.meta.env.VITE_SUPABASE_URL;
+
+  const crossOrigin = await fetch(`${base}/rest/v1/rpc/delete_my_data`, {
+    method: 'POST',
+    headers: { Origin: 'https://evil.example', 'Content-Type': 'text/plain' },
+    body: '{}',
+  });
+  expect(crossOrigin.status).toBe(403);
+
+  const badMethod = await fetch(`${base}/rest/v1/contacts`, { method: 'PUT', body: '{}' });
+  expect(badMethod.status).toBe(405);
+
+  const badAuthMethod = await fetch(`${base}/auth/v1/signup`, { method: 'GET' });
+  expect(badAuthMethod.status).toBe(405);
+
+  const badLimit = await fetch(`${base}/rest/v1/contacts?limit=notanumber`);
+  expect(badLimit.status).toBe(400);
+
+  const badEmbed = await fetch(`${base}/rest/v1/contacts?select=id,unknown_rel(id)`);
+  expect(badEmbed.status).toBe(400);
+
+  const withOffset = await fetch(`${base}/rest/v1/contacts?limit=2&offset=0`);
+  expect(withOffset.status).toBe(200);
+});

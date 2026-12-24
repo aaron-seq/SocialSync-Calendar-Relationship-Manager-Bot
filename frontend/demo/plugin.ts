@@ -15,7 +15,7 @@ export function demo(): Plugin {
       process.env.VITE_SUPABASE_URL = `http://localhost:${PORT}`;
       process.env.VITE_SUPABASE_ANON_KEY = 'demo';
       process.env.VITE_GROQ_API_KEY = '';
-      return { server: { port: PORT, strictPort: true } };
+      return { server: { host: '127.0.0.1', port: PORT, strictPort: true } };
     },
     async configureServer(server) {
       const { createDemoSupabase } = await server.ssrLoadModule('/demo/supabase.ts');

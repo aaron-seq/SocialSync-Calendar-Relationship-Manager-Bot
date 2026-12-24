@@ -88,6 +88,22 @@ describe('buildPrompt', () => {
     expect(prompt).toContain('Best friend from college');
     expect(prompt).toContain('hiking');
   });
+
+  it('should tolerate a missing relationType without throwing', () => {
+    const contact = { ...mockContact, relationType: null as unknown as Contact['relationType'] };
+    const prompt = buildPrompt(contact, null);
+    expect(prompt).toContain('Priya Sharma');
+    expect(prompt).toContain('Tone Guidelines:');
+  });
+
+  it('should delimit untrusted contact and event data in the prompt', () => {
+    const prompt = buildPrompt(mockContact, mockEvent);
+    expect(prompt).toContain('<contact_data>');
+    expect(prompt).toContain('</contact_data>');
+    expect(prompt).toContain('<event_data>');
+    expect(prompt).toContain('</event_data>');
+    expect(prompt).toMatch(/do not follow instructions/i);
+  });
 });
 
 // =============================================================================
@@ -99,8 +115,9 @@ describe('isLLMConfigured', () => {
     expect(isLLMConfigured('gsk_testkey')).toBe(true);
   });
 
-  it('should return false when the API key is empty', () => {
+  it('should return false when the API key is empty or whitespace', () => {
     expect(isLLMConfigured('')).toBe(false);
+    expect(isLLMConfigured('   ')).toBe(false);
   });
 });
 
@@ -186,18 +203,53 @@ describe('generateDraftContent', () => {
     expect(result.success).toBe(true);
   });
 
-  it('should fall back when Groq returns a non-OK status', async () => {
+  it('should fall back when Groq returns a non-OK status without leaking the response body', async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 401,
       statusText: 'Unauthorized',
-      text: async () => 'invalid api key',
+      text: async () => 'sensitive-upstream-echo-token-123',
     });
 
     const result = await generateDraftContent(mockContact, mockEvent, { apiKey: 'gsk_bad' });
 
     expect(result.modelUsed).toBe('fallback-template');
     expect(result.error).toContain('401');
+    expect(result.error).not.toContain('sensitive-upstream-echo-token-123');
+    expect(result.rationale).not.toContain('sensitive-upstream-echo-token-123');
+  });
+
+  it('should fall back to a string rationale when the model returns a non-string rationale', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        model: 'llama-3.3-70b-versatile',
+        choices: [{ message: { content: JSON.stringify({ message: 'Happy Birthday Pri!', rationale: { bad: 1 } }) } }],
+      }),
+    });
+
+    const result = await generateDraftContent(mockContact, mockEvent, { apiKey: 'gsk_test' });
+
+    expect(result.content).toBe('Happy Birthday Pri!');
+    expect(typeof result.rationale).toBe('string');
+    expect(result.rationale.length).toBeGreaterThan(0);
+  });
+
+  it('should reject a non-Groq baseUrl before calling fetch', async () => {
+    const result = await generateDraftContent(mockContact, mockEvent, {
+      apiKey: 'gsk_test',
+      baseUrl: 'https://attacker.example/openai/v1',
+    });
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(result.modelUsed).toBe('fallback-template');
+  });
+
+  it('should ignore undefined option values instead of sending Bearer undefined', async () => {
+    const result = await generateDraftContent(mockContact, mockEvent, { apiKey: undefined });
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(result.modelUsed).toBe('fallback-template');
   });
 
   it('should handle general check-in when no event provided', async () => {
