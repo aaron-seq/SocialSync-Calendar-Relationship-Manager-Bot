@@ -84,7 +84,10 @@ describe('EventForm closing while saving', () => {
 
     fillAndSubmit();
     await screen.findByRole('button', { name: 'Saving...' });
-    fireEvent.keyDown(document, { key: 'Escape' });
+    const cancel = new Event('cancel', { cancelable: true });
+    fireEvent(screen.getByRole('dialog'), cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Close modal' }));
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => save.resolve());
