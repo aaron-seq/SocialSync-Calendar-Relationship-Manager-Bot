@@ -5,7 +5,7 @@ import {
   platformForType,
   useInteractions,
 } from '@/bloc/interactions/interactions.bloc';
-import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
+import { InteractionsSDK } from '@/services/interactionsSDK';
 import { interactionTypeLabel } from '@/utils/interaction-labels';
 import type { Contact, InteractionLog } from '@/types';
 
@@ -31,12 +31,9 @@ const removed = (id: string, over: { contactId?: string; interactionDate?: strin
   error: null,
 });
 
-/** Dates of the quick logs used by the undo-order tests. */
-const D0 = '2026-11-01T00:00:00+00:00';
 const DATES: Record<string, string> = {
   a: '2026-12-20T10:00:00+00:00',
   b: '2026-12-20T10:00:05+00:00',
-  old: D0,
 };
 
 beforeEach(() => {
@@ -159,22 +156,6 @@ describe('useInteractions', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('refreshes the timeline when a log was saved but the contact was not updated', async () => {
-    const error = new InteractionNotSyncedError('log-2', 'c1');
-    vi.mocked(InteractionsSDK.log).mockResolvedValue({ success: false, data: null, error });
-    const onChange = vi.fn();
-    const { result } = renderHook(() => useInteractions('c1', { onChange }));
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    await act(async () => {
-      await expect(result.current.quickLog(contact)).rejects.toBe(error);
-    });
-
-    // The saved log shows up, so nobody logs the same contact twice.
-    expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
-    expect(onChange).toHaveBeenCalledOnce();
-  });
-
   it('tracks in-flight logs per contact', async () => {
     const pending = new Map<string, (r: Awaited<ReturnType<typeof InteractionsSDK.log>>) => void>();
     vi.mocked(InteractionsSDK.log).mockImplementation(input => new Promise(resolve => pending.set(input.contactId, resolve)));
@@ -237,36 +218,12 @@ describe('useInteractions', () => {
     expect(onChange).toHaveBeenCalledOnce();
   });
 
-  it('undo restores the last-contact date from before the log', async () => {
-    vi.mocked(InteractionsSDK.log).mockResolvedValue({
-      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: '2026-11-01T00:00:00+00:00' }, error: null,
-    });
+  it('deleting a log from the timeline calls remove and refreshes', async () => {
     const { result } = renderHook(() => useInteractions('c1'));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    await act(async () => { await result.current.quickLog(contact); });
-    await act(async () => { await result.current.undo('log-2'); });
-    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2', { restoreTo: '2026-11-01T00:00:00+00:00' });
-  });
-
-  it('undo restores a null date from before the log', async () => {
-    vi.mocked(InteractionsSDK.log).mockResolvedValue({
-      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: null }, error: null,
-    });
-    const { result } = renderHook(() => useInteractions(null));
-    await act(async () => { await result.current.quickLog(contact); });
-    await act(async () => { await result.current.undo('log-2'); });
-    expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2', { restoreTo: null });
-  });
-
-  it('deleting a log from the timeline recomputes from the remaining logs', async () => {
-    vi.mocked(InteractionsSDK.log).mockResolvedValue({
-      success: true, data: { ...log({ id: 'log-2' }), previousLastInteractionDate: '2026-11-01T00:00:00+00:00' }, error: null,
-    });
-    const { result } = renderHook(() => useInteractions('c1'));
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    await act(async () => { await result.current.quickLog(contact); });
     await act(async () => { await result.current.remove('log-2'); });
     expect(InteractionsSDK.remove).toHaveBeenCalledWith('log-2');
+    expect(InteractionsSDK.list).toHaveBeenCalledTimes(2);
   });
 
   it('throws when removing fails', async () => {
@@ -275,70 +232,6 @@ describe('useInteractions', () => {
     await act(async () => {
       await expect(result.current.remove('log-1')).rejects.toThrow('gone');
     });
-  });
-});
-
-describe('useInteractions: undoing several logs', () => {
-  /** Log A (previous date D0), then log B (previous date = A's date). */
-  async function logTwo(other: Partial<InteractionLog> = {}) {
-    vi.mocked(InteractionsSDK.log)
-      .mockResolvedValueOnce({ success: true, data: { ...log({ id: 'a', interactionDate: DATES.a }), previousLastInteractionDate: D0 }, error: null })
-      .mockResolvedValueOnce({ success: true, data: { ...log({ id: 'b', interactionDate: DATES.b, ...other }), previousLastInteractionDate: DATES.a }, error: null });
-    const hook = renderHook(() => useInteractions(null));
-    await act(async () => { await hook.result.current.quickLog(contact); });
-    await act(async () => { await hook.result.current.quickLog(contact); });
-    return hook.result;
-  }
-
-  it('undo A then B: B goes back to the date from before A, not to A', async () => {
-    const result = await logTwo();
-    await act(async () => { await result.current.undo('a'); });
-    await act(async () => { await result.current.undo('b'); });
-    expect(vi.mocked(InteractionsSDK.remove).mock.calls).toEqual([['a', { restoreTo: D0 }], ['b', { restoreTo: D0 }]]);
-  });
-
-  it('undo B then A: each goes back to its own previous date', async () => {
-    const result = await logTwo();
-    await act(async () => { await result.current.undo('b'); });
-    await act(async () => { await result.current.undo('a'); });
-    expect(vi.mocked(InteractionsSDK.remove).mock.calls).toEqual([['b', { restoreTo: DATES.a }], ['a', { restoreTo: D0 }]]);
-  });
-
-  it('timeline delete of A, then undo B: B goes back to the date from before A', async () => {
-    const result = await logTwo();
-    await act(async () => { await result.current.remove('a'); });
-    await act(async () => { await result.current.undo('b'); });
-    expect(vi.mocked(InteractionsSDK.remove).mock.calls).toEqual([['a'], ['b', { restoreTo: D0 }]]);
-  });
-
-  it('recomputes when the log before it, from an earlier visit, was deleted', async () => {
-    vi.mocked(InteractionsSDK.log).mockResolvedValue({
-      success: true, data: { ...log({ id: 'b', interactionDate: DATES.b }), previousLastInteractionDate: DATES.old }, error: null,
-    });
-    const { result } = renderHook(() => useInteractions(null));
-    await act(async () => { await result.current.quickLog(contact); });
-    await act(async () => { await result.current.remove('old'); });
-    await act(async () => { await result.current.undo('b'); });
-    expect(vi.mocked(InteractionsSDK.remove).mock.calls).toEqual([['old'], ['b']]);
-  });
-
-  it("does not touch another contact's log with the same previous date", async () => {
-    const result = await logTwo({ contactId: 'c2' });
-    await act(async () => { await result.current.undo('a'); });
-    await act(async () => { await result.current.undo('b'); });
-    expect(InteractionsSDK.remove).toHaveBeenLastCalledWith('b', { restoreTo: DATES.a });
-  });
-
-  it('undoes both correctly when the second is clicked before the first has finished', async () => {
-    const result = await logTwo();
-    let finish!: () => void;
-    vi.mocked(InteractionsSDK.remove).mockImplementationOnce(id => new Promise(resolve => { finish = () => resolve(removed(id)); }));
-    let both!: Promise<unknown>;
-    await act(async () => { both = Promise.all([result.current.undo('a'), result.current.undo('b')]); });
-    // Each removal reads the date the one before it left, so they take turns.
-    expect(InteractionsSDK.remove).toHaveBeenCalledTimes(1);
-    await act(async () => { finish(); await both; });
-    expect(InteractionsSDK.remove).toHaveBeenLastCalledWith('b', { restoreTo: D0 });
   });
 });
 
@@ -355,15 +248,11 @@ describe('useInteractions: removing the same log twice', () => {
     expect(InteractionsSDK.remove).toHaveBeenCalledOnce();
   });
 
-  it('can be retried after a failure, and undo still knows the previous date', async () => {
-    vi.mocked(InteractionsSDK.log).mockResolvedValue({
-      success: true, data: { ...log({ id: 'a' }), previousLastInteractionDate: D0 }, error: null,
-    });
+  it('can be retried after a failure', async () => {
     vi.mocked(InteractionsSDK.remove).mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') });
     const { result } = renderHook(() => useInteractions(null));
-    await act(async () => { await result.current.quickLog(contact); });
     await act(async () => { await expect(result.current.undo('a')).rejects.toThrow('offline'); });
     await act(async () => { await result.current.undo('a'); });
-    expect(vi.mocked(InteractionsSDK.remove).mock.calls).toEqual([['a', { restoreTo: D0 }], ['a', { restoreTo: D0 }]]);
+    expect(vi.mocked(InteractionsSDK.remove).mock.calls).toEqual([['a'], ['a']]);
   });
 });

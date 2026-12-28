@@ -128,7 +128,7 @@ If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwi
 <details>
 <summary><b>The app says "permission denied for table contacts"</b></summary>
 
-Your project was set up with an older `schema.sql` that relied on access Supabase no longer gives by default. Open the [SQL editor](https://supabase.com/dashboard/project/_/sql/new) and run the last statement of [`database/schema.sql`](database/schema.sql), the `grant` under "11. TABLE ACCESS".
+Your project was set up with an older `schema.sql` that relied on access Supabase no longer gives by default. Open the [SQL editor](https://supabase.com/dashboard/project/_/sql/new) and run the last statement of [`database/schema.sql`](database/schema.sql), the `grant` under "12. TABLE ACCESS".
 </details>
 
 <details>

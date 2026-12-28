@@ -41,4 +41,21 @@ begin
   if bad is not null then
     raise exception 'Catalog check FAILED: functions anon can execute: %', bad;
   end if;
+
+  select string_agg(p.proname, ', ') into bad
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.prosecdef
+    and not exists (select 1 from pg_depend d
+      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e');
+  if bad is not null then
+    raise exception 'Catalog check FAILED: security definer functions in public: %', bad;
+  end if;
+
+  select string_agg(tablename, ', ' order by tablename) into bad
+  from pg_publication_tables
+  where pubname = 'supabase_realtime' and schemaname = 'public';
+  if bad is distinct from 'contacts, events, message_queue' then
+    raise exception 'Catalog check FAILED: supabase_realtime publishes "%" instead of "contacts, events, message_queue"',
+      coalesce(bad, '(none)');
+  end if;
 end $$;

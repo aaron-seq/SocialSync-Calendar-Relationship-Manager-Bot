@@ -1,27 +1,24 @@
 /**
  * InteractionsSDK — the touchpoint log.
  *
- * Wraps the `interaction_logs` table and keeps `contacts.last_interaction_date`
- * in step with it, which is what the health score and cadence read.
+ * Wraps the `interaction_logs` table and the atomic `log_interaction` /
+ * `delete_interaction` SQL RPCs, which keep `contacts.last_interaction_date` in
+ * step inside a single database transaction with canonical lock order.
  *
- * Rules:
+ * Rules (enforced in Postgres):
  * - A NOTE is a memo, not a touchpoint: it never changes the last-contact date.
  * - Logging never moves the last-contact date backwards (a back-dated log keeps
- *   the later date; the update is also guarded in the WHERE clause).
- * - Removing a log only takes back a date that came from that log. It then
- *   recomputes the date from the remaining touchpoints, or clears it when none
- *   are left. A date from anywhere else is never moved back.
- * - Undoing a log (remove with `restoreTo`) puts back the newer of the
- *   remaining touchpoints and the date from before the log, so a date with no
- *   log behind it survives log + Undo.
- * - The contact is updated before the log is deleted, and put back if the
- *   delete fails, so a failed removal can simply be tried again.
+ *   the later date) and rejects non-finite dates or dates > 5 minutes ahead.
+ * - Removing a log only takes back a date that came from that log, restoring
+ *   the newer of the remaining touchpoints and the capped saved previous date
+ *   (or null when none are left). Sibling logs pointing at the removed date
+ *   inherit that capped previous date.
+ * - Deleting a MESSAGE_SENT log created by "Mark as sent" leaves the draft SENT.
  *
  * Summaries are personal notes. They are never added to LLM prompts:
  * llm.service.ts and messagesSDK.ts must not read this table.
  */
 
-import { isAfter, isEqual, parseISO } from 'date-fns';
 import { getSupabaseClient } from './supabase.service';
 import { telemetry } from '@/utils/telemetry';
 import type { SDKResponse } from './contactsSDK';
@@ -32,29 +29,11 @@ interface LogInteractionInput {
   interactionType: InteractionType;
   platform?: InteractionPlatform;
   summary?: string;
-  /** Defaults to now. */
+  /** Defaults to now on the database server. */
   interactionDate?: Date | string;
 }
 
-/** A saved log, plus what remove() needs to undo it. */
-interface LoggedInteraction extends InteractionLog {
-  /**
-   * The contact's last_interaction_date just before this log was applied
-   * (null when it had none). Undefined for a NOTE, or when it could not be read.
-   */
-  previousLastInteractionDate?: string | null;
-}
-
-interface RemoveInteractionOptions {
-  /**
-   * Undo: restore the newer of the remaining touchpoints and this date
-   * (from LoggedInteraction.previousLastInteractionDate), instead of
-   * recomputing from the remaining logs alone.
-   */
-  restoreTo?: string | null;
-}
-
-/** What was removed, so other undo entries that pointed at it can be corrected. */
+/** What was removed from the server. */
 type RemovedInteraction = Pick<InteractionLog, 'contactId' | 'interactionDate'>;
 
 interface InteractionLogRow {
@@ -67,34 +46,32 @@ interface InteractionLogRow {
   sentiment_score?: number | null;
   emotional_tone?: string | null;
   interaction_date: string;
-  /**
-   * Set by "Mark as sent": the last-contact date the log replaced. The column
-   * is missing until migration 0002 has run.
-   */
-  previous_last_interaction_date?: string | null;
   created_at: string;
 }
 
-const NOTE: InteractionType = 'NOTE';
+interface RemovedInteractionRow {
+  id: string;
+  contact_id: string;
+  interaction_date: string;
+}
 
-/**
- * A log was saved but the contact's last-contact date could not be updated,
- * and the log could not be removed again. The log stays in the timeline.
- */
-export class InteractionNotSyncedError extends Error {
-  readonly logId: string;
-  readonly contactId: string;
+function isRemovedInteractionRow(value: unknown): value is RemovedInteractionRow {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === 'string' && row.id.length > 0 &&
+    typeof row.contact_id === 'string' && row.contact_id.length > 0 &&
+    typeof row.interaction_date === 'string' && row.interaction_date.length > 0
+  );
+}
 
-  /** Why the contact update failed. */
-  readonly reason: unknown;
-
-  constructor(logId: string, contactId: string, reason?: unknown) {
-    super("The contact log was saved, but the contact's last-contact date was not updated.");
-    this.name = 'InteractionNotSyncedError';
-    this.logId = logId;
-    this.contactId = contactId;
-    this.reason = reason;
-  }
+function isInteractionLogRow(value: unknown): value is InteractionLogRow {
+  if (!isRemovedInteractionRow(value)) return false;
+  const row = value as unknown as Record<string, unknown>;
+  return (
+    typeof row.interaction_type === 'string' && row.interaction_type.length > 0 &&
+    typeof row.created_at === 'string' && row.created_at.length > 0
+  );
 }
 
 export class InteractionsSDK {
@@ -125,52 +102,31 @@ export class InteractionsSDK {
     });
   }
 
-  /** Records a touchpoint (or a note) and advances the contact's last-contact date. */
-  static async log(input: LogInteractionInput): Promise<SDKResponse<LoggedInteraction>> {
+  /** Records a touchpoint (or a note) and advances the contact's last-contact date atomically. */
+  static async log(input: LogInteractionInput): Promise<SDKResponse<InteractionLog>> {
     return telemetry.measure('InteractionsSDK.log', async () => {
       try {
-        const date = input.interactionDate ?? new Date();
-        const interactionDate = typeof date === 'string' ? new Date(date).toISOString() : date.toISOString();
+        const args: Record<string, string | null> = {
+          p_contact_id: input.contactId,
+          p_interaction_type: input.interactionType,
+          p_platform: input.platform ?? null,
+          p_summary: input.summary?.trim() || null,
+        };
+        if (input.interactionDate !== undefined) {
+          args.p_interaction_date = typeof input.interactionDate === 'string'
+            ? new Date(input.interactionDate).toISOString()
+            : input.interactionDate.toISOString();
+        }
 
-        const { data, error } = await this.client
-          .from('interaction_logs')
-          .insert({
-            contact_id: input.contactId,
-            interaction_type: input.interactionType,
-            platform: input.platform ?? null,
-            summary: input.summary?.trim() || null,
-            interaction_date: interactionDate,
-          })
-          .select()
-          .single();
-
+        const { data, error } = await this.client.rpc('log_interaction', args);
         if (error) throw error;
-        const log: LoggedInteraction = mapRowToLog(data as InteractionLogRow);
-
-        if (input.interactionType !== NOTE) {
-          log.previousLastInteractionDate = await this.readLastInteraction(input.contactId);
-          try {
-            await this.advanceLastInteraction(input.contactId);
-          } catch (syncError) {
-            // Keep the log and the contact consistent. The update may have gone
-            // through with only its answer lost, so put the date back...
-            if (log.previousLastInteractionDate !== undefined) {
-              await this.replaceLastInteraction(input.contactId, log.interactionDate, log.previousLastInteractionDate)
-                .catch((err: Error) => telemetry.trackError(err, 'InteractionsSDK.log.restoreDate'));
-            }
-            // ...and drop the log we just added.
-            const { error: rollbackError } = await this.client.from('interaction_logs').delete().eq('id', log.id);
-            if (rollbackError) {
-              // The log is still there. Say so, so nobody logs the same contact twice.
-              telemetry.trackError(rollbackError as Error, 'InteractionsSDK.log.rollback');
-              throw new InteractionNotSyncedError(log.id, input.contactId, syncError);
-            }
-            throw syncError;
-          }
+        // supabase-js reports a proxy's empty 404 as a success.
+        if (!isInteractionLogRow(data) || data.contact_id !== input.contactId) {
+          throw new Error('The server did not confirm the contact log.');
         }
 
         telemetry.track('interaction.logged', { interactionType: input.interactionType });
-        return { success: true, data: log, error: null };
+        return { success: true, data: mapRowToLog(data), error: null };
       } catch (err) {
         const error = err as Error;
         telemetry.trackError(error, 'InteractionsSDK.log');
@@ -179,61 +135,25 @@ export class InteractionsSDK {
     });
   }
 
-  /**
-   * Takes the contact's last-contact date back, then deletes the log. Pass
-   * `restoreTo` to undo a log just made; see RemoveInteractionOptions.
-   *
-   * ponytail: separate requests, not a transaction, so two devices removing
-   * logs for one contact at once can race; a SQL function would close that.
-   */
-  static async remove(id: string, options: RemoveInteractionOptions = {}): Promise<SDKResponse<RemovedInteraction>> {
+  /** Deletes the log and restores the contact's last-contact date atomically. */
+  static async remove(id: string): Promise<SDKResponse<RemovedInteraction>> {
     return telemetry.measure('InteractionsSDK.remove', async () => {
       try {
-        const log = await this.readLog(id);
-        if (!log) throw new Error('Interaction not found');
-        const { contact_id: contactId, interaction_type: type, interaction_date: removedDate } = log;
-
-        /** The date this log replaced, as far as anyone recorded it. */
-        const replaced = options.restoreTo !== undefined ? options.restoreTo : log.previous_last_interaction_date ?? null;
-        let before: string | null = null;
-        let after: string | null = null;
-        if (type !== NOTE) {
-          const current = await this.readLastInteraction(contactId);
-          if (current === undefined) throw new Error("Could not read the contact's last-contact date");
-          before = after = current;
-          // A later date did not come from this log (another touchpoint or edit): leave it.
-          if (current === null || !isAfter(parseISO(current), parseISO(removedDate))) {
-            const fromThisLog = current !== null && isEqual(parseISO(current), parseISO(removedDate));
-            const newest = await this.newestTouchpoint(contactId, id);
-            after = later(fromThisLog ? replaced : current, newest);
-          }
-          // A later mark may have saved this log's date; hand it the older one, as
-          // undo_mark_draft_sent does. Safe if the delete then fails: this log
-          // still counts as a touchpoint.
-          if (log.previous_last_interaction_date !== undefined) {
-            const { error } = await this.client
-              .from('interaction_logs')
-              .update({ previous_last_interaction_date: replaced })
-              .eq('contact_id', contactId)
-              .eq('previous_last_interaction_date', removedDate);
-            if (error) throw error;
-          }
-        }
-        if (after !== before) await this.replaceLastInteraction(contactId, before, after);
-
-        const { data: deleted, error } = await this.client.from('interaction_logs').delete().eq('id', id).select('id');
-        if (error || deleted?.length !== 1) {
-          // If the log is gone anyway (lost response, another tab) the date above is
-          // right. Otherwise nothing was removed, so put the date back.
-          const stillThere = await this.readLog(id).then(Boolean, () => true);
-          if (stillThere) {
-            if (after !== before) await this.replaceLastInteraction(contactId, after, before);
-            throw error ?? new Error('The contact log could not be deleted');
-          }
+        const { data, error } = await this.client.rpc('delete_interaction', {
+          p_log_id: id,
+        });
+        if (error) throw error;
+        // supabase-js reports a proxy's empty 404 as a success.
+        if (!isRemovedInteractionRow(data) || data.id !== id) {
+          throw new Error('The server did not confirm removing the contact log.');
         }
 
-        telemetry.track('interaction.removed', { interactionType: type });
-        return { success: true, data: { contactId, interactionDate: removedDate }, error: null };
+        telemetry.track('interaction.removed');
+        return {
+          success: true,
+          data: { contactId: data.contact_id, interactionDate: data.interaction_date },
+          error: null,
+        };
       } catch (err) {
         const error = err as Error;
         telemetry.trackError(error, 'InteractionsSDK.remove');
@@ -241,86 +161,6 @@ export class InteractionsSDK {
       }
     });
   }
-
-  // --- internals ---
-
-  /** One log, or null when it does not exist. */
-  private static async readLog(id: string): Promise<InteractionLogRow | null> {
-    const { data, error } = await this.client
-      .from('interaction_logs')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) throw error;
-    return data;
-  }
-
-  /** Changes last_interaction_date, but only while it still is `from`. */
-  private static async replaceLastInteraction(contactId: string, from: string | null, to: string | null): Promise<void> {
-    const update = this.client.from('contacts').update({ last_interaction_date: to }).eq('id', contactId);
-    const { error } = await (from === null
-      ? update.is('last_interaction_date', null)
-      : update.eq('last_interaction_date', from));
-    if (error) throw error;
-  }
-
-  /**
-   * The contact's last_interaction_date (null when unset), or undefined when it
-   * cannot be read. Never throws: after a log, a failed read only means Undo
-   * falls back to recomputing from the remaining logs.
-   */
-  private static async readLastInteraction(contactId: string): Promise<string | null | undefined> {
-    try {
-      const { data, error } = await this.client
-        .from('contacts')
-        .select('last_interaction_date')
-        .eq('id', contactId)
-        .single();
-      if (error) throw error;
-      if (!data) return undefined;
-      return (data as { last_interaction_date: string | null }).last_interaction_date ?? null;
-    } catch (err) {
-      telemetry.trackError(err as Error, 'InteractionsSDK.readLastInteraction');
-      return undefined;
-    }
-  }
-
-  /** interaction_date of the newest non-NOTE log (other than `exceptId`), or null. */
-  private static async newestTouchpoint(contactId: string, exceptId?: string): Promise<string | null> {
-    const touchpoints = this.client
-      .from('interaction_logs')
-      .select('interaction_date')
-      .eq('contact_id', contactId)
-      .neq('interaction_type', NOTE);
-    const { data, error } = await (exceptId ? touchpoints.neq('id', exceptId) : touchpoints)
-      .order('interaction_date', { ascending: false })
-      .limit(1);
-
-    if (error) throw error;
-    const rows = (data ?? []) as { interaction_date: string }[];
-    return rows[0]?.interaction_date ?? null;
-  }
-
-  /** Moves last_interaction_date forward to the newest touchpoint, never back. */
-  private static async advanceLastInteraction(contactId: string): Promise<void> {
-    const newest = await this.newestTouchpoint(contactId);
-    if (!newest) return;
-
-    const { error } = await this.client
-      .from('contacts')
-      .update({ last_interaction_date: newest })
-      .eq('id', contactId)
-      .or(`last_interaction_date.is.null,last_interaction_date.lt."${newest}"`);
-
-    if (error) throw error;
-  }
-}
-
-/** The later of two timestamps; null only when both are null. */
-function later(a: string | null, b: string | null): string | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return isAfter(parseISO(b), parseISO(a)) ? b : a;
 }
 
 function mapRowToLog(row: InteractionLogRow): InteractionLog {

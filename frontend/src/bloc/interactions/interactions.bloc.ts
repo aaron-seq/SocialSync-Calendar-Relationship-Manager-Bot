@@ -6,10 +6,8 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { isEqual, parseISO } from 'date-fns';
-import { InteractionNotSyncedError, InteractionsSDK } from '@/services/interactionsSDK';
+import { InteractionsSDK } from '@/services/interactionsSDK';
 import { logger } from '@/lib/logger';
-export { InteractionNotSyncedError };
 import type { Channel, Contact, InteractionLog, InteractionPlatform, InteractionType } from '@/types';
 
 // =============================================================================
@@ -144,62 +142,35 @@ export function useInteractions(
         platform: platformForType(interactionType, contact),
         summary: opts.summary,
       });
-      if (!result.success) {
-        // The log was kept even though the write failed: show it before reporting.
-        if (result.error instanceof InteractionNotSyncedError) await afterWrite(contact.id);
-        throw result.error;
-      }
-      const { previousLastInteractionDate, ...log } = result.data;
-      if (previousLastInteractionDate !== undefined) {
-        previousDates.current.set(log.id, { contactId: log.contactId, previous: previousLastInteractionDate });
-      }
+      if (!result.success) throw result.error;
       await afterWrite(contact.id);
-      return log;
+      return result.data;
     } finally {
       finishLogging(contact.id);
     }
   }, [afterWrite, startLogging, finishLogging]);
 
-  // Each quick log's last-contact date from before it, so Undo can put it back.
-  const previousDates = useRef(new Map<string, { contactId: string; previous: string | null }>());
-
   // Removals by log id, finished ones included: a second click on the same log
   // joins the first instead of failing with "not found". Failed ones are
   // forgotten, so they can be retried.
   const removals = useRef(new Map<string, Promise<void>>());
-  // One at a time: each removal reads the date the one before it left behind.
-  const lastRemoval = useRef<Promise<void>>(Promise.resolve());
 
-  const removeLog = useCallback((logId: string, isUndo: boolean): Promise<void> => {
+  const removeLog = useCallback((logId: string): Promise<void> => {
     const started = removals.current.get(logId);
     if (started) return started;
 
-    const removal = lastRemoval.current.then(async () => {
-      const own = previousDates.current.get(logId);
-      const result = isUndo && own
-        ? await InteractionsSDK.remove(logId, { restoreTo: own.previous })
-        : await InteractionsSDK.remove(logId);
+    const removal = (async () => {
+      const result = await InteractionsSDK.remove(logId);
       if (!result.success) throw result.error;
-
-      // Logs made on top of this one would restore its date, which is now gone:
-      // they inherit the date from before it, or recompute when that is unknown.
-      const { contactId: removedContactId, interactionDate } = result.data;
-      previousDates.current.delete(logId);
-      for (const [id, entry] of previousDates.current) {
-        if (entry.contactId !== removedContactId || entry.previous === null) continue;
-        if (!isEqual(parseISO(entry.previous), parseISO(interactionDate))) continue;
-        if (own) previousDates.current.set(id, { ...entry, previous: own.previous });
-        else previousDates.current.delete(id);
-      }
       await afterWrite();
-    });
+    })();
     removals.current.set(logId, removal);
-    lastRemoval.current = removal.catch(() => { removals.current.delete(logId); });
+    void removal.catch(() => { removals.current.delete(logId); });
     return removal;
   }, [afterWrite]);
 
-  const remove = useCallback((logId: string) => removeLog(logId, false), [removeLog]);
-  const undo = useCallback((logId: string) => removeLog(logId, true), [removeLog]);
+  const remove = useCallback((logId: string) => removeLog(logId), [removeLog]);
+  const undo = useCallback((logId: string) => removeLog(logId), [removeLog]);
 
   return {
     ...view,
@@ -209,8 +180,8 @@ export function useInteractions(
     quickLog,
     remove,
     /**
-     * Undo a just-made log: restores the newer of the remaining touchpoints and
-     * the contact's date from before the log.
+     * Undo a just-made log: deletes it atomically on the server and restores
+     * the newer of the remaining touchpoints and the saved previous date.
      */
     undo,
   };

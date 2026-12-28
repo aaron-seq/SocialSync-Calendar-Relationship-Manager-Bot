@@ -3,9 +3,16 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { subDays } from 'date-fns';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { ContactsSDK } from '@/services/contactsSDK';
+import { getUserId, isSupabaseConfigured } from '@/services/supabase.service';
+import { useRealtime } from '@/hooks/useRealtime';
+import { logger } from '@/lib/logger';
 import type { Contact } from '@/types';
 
 vi.mock('@/services/contactsSDK', () => ({ ContactsSDK: { getContacts: vi.fn(), deleteContact: vi.fn() } }));
+vi.mock('@/services/supabase.service', () => ({
+  isSupabaseConfigured: vi.fn(() => true),
+  getUserId: vi.fn(async () => 'user-1'),
+}));
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 
 const person = (fullName: string, daysAgo: number | null): Contact => ({
@@ -15,7 +22,11 @@ const person = (fullName: string, daysAgo: number | null): Contact => ({
   createdAt: '', updatedAt: '',
 });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(isSupabaseConfigured).mockReturnValue(true);
+  vi.mocked(getUserId).mockResolvedValue('user-1');
+});
 
 it('sorts contacts by urgency in the bloc, not by the stored health score (B9)', async () => {
   // As returned by the SDK: alphabetical.
@@ -100,4 +111,64 @@ it('keeps the contact and rejects when the delete fails', async () => {
   await waitFor(() => expect(result.current.contacts).toHaveLength(1));
   await act(async () => { await expect(result.current.deleteContact('Ann')).rejects.toThrow('denied'); });
   expect(result.current.contacts).toHaveLength(1);
+});
+
+it('scopes contacts realtime subscription to the resolved user id', async () => {
+  let resolveUserId!: (id: string | null) => void;
+  vi.mocked(getUserId).mockReturnValueOnce(new Promise(resolve => { resolveUserId = resolve; }));
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [], error: null });
+
+  renderHook(() => useContacts());
+  expect(useRealtime).toHaveBeenCalledWith(expect.objectContaining({
+    table: 'contacts',
+    enabled: false,
+    filter: undefined,
+  }));
+
+  await act(async () => { resolveUserId('user-42'); });
+  await waitFor(() => expect(useRealtime).toHaveBeenLastCalledWith(expect.objectContaining({
+    table: 'contacts',
+    enabled: true,
+    filter: 'user_id=eq.user-42',
+  })));
+});
+
+it('keeps contacts realtime disabled when Supabase is unconfigured or user id lookup fails', async () => {
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [], error: null });
+
+  vi.mocked(isSupabaseConfigured).mockReturnValueOnce(false);
+  renderHook(() => useContacts());
+  expect(getUserId).not.toHaveBeenCalled();
+  expect(useRealtime).toHaveBeenLastCalledWith(expect.objectContaining({
+    table: 'contacts',
+    enabled: false,
+    filter: undefined,
+  }));
+
+  vi.mocked(getUserId).mockRejectedValueOnce(new Error('session expired'));
+  renderHook(() => useContacts());
+  await waitFor(() => expect(warn).toHaveBeenCalledWith(
+    'Could not resolve user id for contacts realtime subscription',
+    { error: 'session expired' },
+  ));
+  expect(useRealtime).toHaveBeenLastCalledWith(expect.objectContaining({
+    table: 'contacts',
+    enabled: false,
+    filter: undefined,
+  }));
+  warn.mockRestore();
+});
+
+it('ignores a late user id resolution after unmount', async () => {
+  let resolveUserId!: (id: string | null) => void;
+  vi.mocked(getUserId).mockReturnValueOnce(new Promise(resolve => { resolveUserId = resolve; }));
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [], error: null });
+
+  const { unmount } = renderHook(() => useContacts());
+  unmount();
+  await act(async () => { resolveUserId('late-user'); });
+  expect(useRealtime).not.toHaveBeenCalledWith(expect.objectContaining({
+    filter: 'user_id=eq.late-user',
+  }));
 });

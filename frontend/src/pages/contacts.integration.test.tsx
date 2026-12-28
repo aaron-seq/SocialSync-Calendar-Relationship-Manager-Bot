@@ -9,7 +9,7 @@ vi.mock('@/services/supabase.service', async () => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (...args) => fetch(...args) },
   });
-  return { getSupabaseClient: () => client, getUserId: async () => 'user-1' };
+  return { getSupabaseClient: () => client, getUserId: async () => 'user-1', isSupabaseConfigured: () => false };
 });
 // Live subscriptions require a running Supabase instance; HTTP stays real up to fetch.
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));

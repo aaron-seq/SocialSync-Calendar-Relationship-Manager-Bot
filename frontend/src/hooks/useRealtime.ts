@@ -9,6 +9,7 @@ interface UseRealtimeOptions {
   channelName?: string;
   event?: RealtimeEvent;
   filter?: string;
+  enabled?: boolean;
   onInsert?: (payload: any) => void;
   onUpdate?: (payload: any) => void;
   onDelete?: (payload: any) => void;
@@ -22,6 +23,7 @@ export function useRealtime({
   channelName,
   event = '*',
   filter,
+  enabled = true,
   onInsert,
   onUpdate,
   onDelete,
@@ -40,7 +42,7 @@ export function useRealtime({
   useEffect(() => {
     // Without credentials getSupabaseClient() throws, and a throw in an
     // effect unmounts the entire app. Skip realtime instead.
-    if (!isSupabaseConfigured()) return;
+    if (!enabled || !isSupabaseConfigured()) return;
 
     const client = getSupabaseClient();
     
@@ -84,5 +86,5 @@ export function useRealtime({
       logger.debug(`Unsubscribing from channel: ${channelId}`);
       client.removeChannel(channel);
     };
-  }, [table, channelId, event, filter]);
+  }, [table, channelId, event, filter, enabled]);
 }

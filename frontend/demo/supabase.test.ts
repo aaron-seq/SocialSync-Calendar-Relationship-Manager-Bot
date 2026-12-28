@@ -96,6 +96,36 @@ it('adds, changes and removes a contact with an event and a log', async () => {
   expect(ok(await sdk.ContactsSDK.getContacts())).toHaveLength(8);
 });
 
+it('rejects unreasonable future interaction dates and trims blank NOTE summaries via SQL RPCs', async () => {
+  const contact = ok(await sdk.ContactsSDK.createContact({ fullName: 'Future Test', intimacyLevel: 5 }));
+  try {
+    const tooFar = new Date(Date.now() + 10 * 60_000).toISOString();
+    const rejected = await sdk.InteractionsSDK.log({
+      contactId: contact.id,
+      interactionType: 'CALL',
+      interactionDate: tooFar,
+    });
+    expect(rejected.success).toBe(false);
+    expect(rejected.error?.message).toMatch(/5 minutes/i);
+
+    const note = ok(await sdk.InteractionsSDK.log({
+      contactId: contact.id,
+      interactionType: 'NOTE',
+      summary: '   ',
+    }));
+    expect(note.summary).toBeUndefined();
+    const afterNote = ok(await sdk.ContactsSDK.getContacts()).find(c => c.id === contact.id)!;
+    expect(afterNote.lastInteractionDate).toBeNull();
+
+    ok(await sdk.InteractionsSDK.remove(note.id));
+    const doubleDelete = await sdk.InteractionsSDK.remove(note.id);
+    expect(doubleDelete.success).toBe(false);
+    expect(doubleDelete.error?.message).toMatch(/not found/i);
+  } finally {
+    ok(await sdk.ContactsSDK.deleteContact(contact.id));
+  }
+});
+
 it('exports everything, then deletes everything', async () => {
   const exported = ok(await sdk.AccountSDK.exportAll());
   expect(exported.contacts).toHaveLength(8);

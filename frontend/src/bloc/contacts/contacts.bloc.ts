@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { ContactsSDK } from '@/services/contactsSDK';
+import { getUserId, isSupabaseConfigured } from '@/services/supabase.service';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
@@ -123,9 +124,30 @@ export function useContacts() {
 
   useReloadTogether('contacts', state.error !== null, fetchContacts);
 
-  // Subscribe to real-time changes
+  const [userId, setUserId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    let active = true;
+    getUserId()
+      .then(id => {
+        if (active) setUserId(id);
+      })
+      .catch((err: unknown) => {
+        logger.warn('Could not resolve user id for contacts realtime subscription', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Subscribe to real-time changes scoped to the signed-in user.
   useRealtime({
     table: 'contacts',
+    enabled: Boolean(userId),
+    filter: userId ? `user_id=eq.${userId}` : undefined,
     onInsert: () => {
       logger.info('Realtime: Contact added');
       fetchContacts();
