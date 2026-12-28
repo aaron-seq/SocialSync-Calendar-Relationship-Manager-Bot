@@ -4,6 +4,9 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ErrorBoundary } from './components/error-boundary'
 import { logger } from './lib/logger'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/outfit'
+import '@fontsource-variable/jetbrains-mono'
 import './styles/globals.css'
 
 if ('serviceWorker' in navigator) {

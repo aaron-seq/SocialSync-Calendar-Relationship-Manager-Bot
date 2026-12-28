@@ -31,7 +31,7 @@ Your browser opens `http://localhost:3100` with eight made-up people, their upco
 2. In **War Room**, edit a draft, approve it, and choose **Mark as sent**.
 3. In **Contacts**, open that person. The message is in their recent contact.
 
-The demo keeps its data in memory on your computer, so stopping it (Ctrl+C) resets everything. Only the fonts are loaded from the internet, from Google Fonts.
+The demo keeps its data in memory on your computer, so stopping it (Ctrl+C) resets everything. Fonts are served from the app too, so it needs no internet connection.
 
 <img src="docs/images/review-flow.webp" width="800" alt="A draft congratulating Tom Becker is edited, approved and marked as sent. Tom's contact page then lists the message under recent contact.">
 
