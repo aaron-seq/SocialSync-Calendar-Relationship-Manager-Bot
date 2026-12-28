@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReviewQueue } from './review-queue';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
 import type { DraftWithContext } from '@/types';
@@ -149,5 +149,56 @@ describe('ReviewQueue', () => {
     expect(approve).toBeDisabled();
     finish();
     await waitFor(() => expect(approve).toBeEnabled());
+  });
+
+  describe.each(['UTC', 'Asia/Kolkata', 'America/Los_Angeles'])('scheduled date display in %s', zone => {
+    beforeEach(() => { vi.stubEnv('TZ', zone); });
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it('shows only the UTC calendar date for an event draft without eventDate', () => {
+      vi.mocked(useDrafts).mockReturnValue({
+        ...useDrafts(),
+        drafts: [{
+          ...draft,
+          eventId: 'event-1',
+          eventType: 'BIRTHDAY',
+          scheduledSendTime: '2026-06-15T00:00:00.000Z',
+        }],
+      });
+      render(<ReviewQueue />);
+      const subtitle = screen.getByText(/BIRTHDAY •/);
+      expect(subtitle).toHaveTextContent('June 15, 2026');
+      expect(subtitle.textContent).not.toMatch(/\b\d{1,2}:\d{2}\b|\b(?:AM|PM)\b/i);
+    });
+
+    it('shows December 24 without a time for a December 24 event draft with eventDate', () => {
+      vi.mocked(useDrafts).mockReturnValue({
+        ...useDrafts(),
+        drafts: [{
+          ...draft,
+          eventId: 'event-2',
+          eventType: 'BIRTHDAY',
+          eventDate: '2026-12-24',
+          // Differs from eventDate so the test fails if eventDate is ignored.
+          scheduledSendTime: '2026-12-23T23:00:00Z',
+        }],
+      });
+      render(<ReviewQueue />);
+      const subtitle = screen.getByText(/BIRTHDAY •/);
+      expect(subtitle).toHaveTextContent('December 24, 2026');
+      expect(subtitle.textContent).not.toMatch(/\b\d{1,2}:\d{2}\b|\b(?:AM|PM)\b/i);
+    });
+
+    it('keeps the local date and time for a non-event check-in draft', () => {
+      const scheduledSendTime = '2026-06-15T14:30:00.000Z';
+      vi.mocked(useDrafts).mockReturnValue({
+        ...useDrafts(),
+        drafts: [{ ...draft, scheduledSendTime }],
+      });
+      render(<ReviewQueue />);
+      const subtitle = screen.getByText(/CUSTOM •/);
+      expect(subtitle).toHaveTextContent(new Date(scheduledSendTime).toLocaleString());
+      expect(subtitle.textContent).toMatch(/\b\d{1,2}:\d{2}\b/);
+    });
   });
 });

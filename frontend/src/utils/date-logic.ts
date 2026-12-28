@@ -88,3 +88,17 @@ export function formatEventDate(dateStr: string): string {
   if (!dateStr) return '';
   return format(parseISO(dateStr), 'MMMM d, yyyy');
 }
+
+/**
+ * Formats a date-only value or UTC-midnight event timestamp without shifting
+ * calendar days across time zones.
+ */
+export function formatUtcCalendarDate(dateStr: string): string {
+  if (!dateStr) return '';
+  const parsed = parseISO(dateStr);
+  if (!isValid(parsed)) return '';
+  const calendarDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? parsed
+    : new Date(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate());
+  return format(calendarDate, 'MMMM d, yyyy');
+}

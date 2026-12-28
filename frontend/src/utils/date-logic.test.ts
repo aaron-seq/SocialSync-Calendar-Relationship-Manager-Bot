@@ -1,6 +1,6 @@
 import { addDays, format, parseISO } from 'date-fns';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { expandRecurringEvents, formatEventDate, turningAge } from './date-logic';
+import { expandRecurringEvents, formatEventDate, formatUtcCalendarDate, turningAge } from './date-logic';
 import type { EventWithContact, EventWithContactRow } from '@/types';
 
 const mockEvent: EventWithContactRow = {
@@ -199,5 +199,22 @@ describe('formatEventDate', () => {
 
   it('formats ISO timestamps in local time', () => {
     expect(formatEventDate(new Date(2025, 0, 15, 12).toISOString())).toBe('January 15, 2025');
+  });
+});
+
+describe.each(['UTC', 'Asia/Kolkata', 'America/Los_Angeles'])('formatUtcCalendarDate in %s', zone => {
+  beforeEach(() => { vi.stubEnv('TZ', zone); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([
+    ['2026-12-24', 'December 24, 2026'],
+    ['2026-12-24T00:00:00+00:00', 'December 24, 2026'],
+    ['2026-06-15T00:00:00.000Z', 'June 15, 2026'],
+    ['2028-02-29T00:00:00.000Z', 'February 29, 2028'],
+    ['', ''],
+    ['2026-02-30', ''],
+    ['not-a-date', ''],
+  ])('formats %j as %j', (input, expected) => {
+    expect(formatUtcCalendarDate(input)).toBe(expected);
   });
 });

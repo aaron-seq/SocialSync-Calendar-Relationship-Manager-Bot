@@ -19,6 +19,7 @@ import { LoadError } from '@/components/ui/load-error';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
 import { useDrafts, filterByStatus, countByStatus } from '@/bloc/messages/messages.bloc';
+import { formatUtcCalendarDate } from '@/utils/date-logic';
 import type { DraftWithContext } from '@/types';
 import { 
   MessageSquare, 
@@ -36,6 +37,16 @@ interface EditingDraft {
   id: string;
   contactName: string;
   content: string;
+}
+
+function formatDraftSchedule(draft: DraftWithContext): string {
+  if (draft.eventId || draft.eventDate) {
+    const value = draft.eventDate || draft.scheduledSendTime;
+    return value ? formatUtcCalendarDate(value) || 'Not scheduled' : 'Not scheduled';
+  }
+  return draft.scheduledSendTime
+    ? new Date(draft.scheduledSendTime).toLocaleString()
+    : 'Not scheduled';
 }
 
 export function ReviewQueue() {
@@ -291,10 +302,7 @@ export function ReviewQueue() {
                 aiRationale={draft.aiRationale}
                 aiModelUsed={draft.aiModelUsed}
                 status={draft.status as 'WAITING_FOR_REVIEW' | 'APPROVED_WAITING' | 'PENDING_GENERATION'}
-                scheduledTime={draft.scheduledSendTime 
-                  ? new Date(draft.scheduledSendTime).toLocaleString()
-                  : 'Not scheduled'
-                }
+                scheduledTime={formatDraftSchedule(draft)}
                 isSelected={selectedDraft === draft.id}
                 isBusy={isUpdating}
                 onClick={() => setSelectedDraft(draft.id)}

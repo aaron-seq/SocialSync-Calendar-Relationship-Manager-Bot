@@ -94,6 +94,7 @@ export class MessagesSDK {
           healthScore: contactModel.healthScore,
           eventType: event?.eventType,
           eventName: event?.eventName,
+          eventDate: event?.eventDate,
         }, error: null };
       } catch (err) {
         telemetry.trackError(err as Error, 'MessagesSDK.generateDraft');
@@ -121,7 +122,8 @@ export class MessagesSDK {
             ),
             events (
               event_type,
-              event_name
+              event_name,
+              event_date
             )
           `)
           .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
@@ -136,6 +138,7 @@ export class MessagesSDK {
           healthScore: ContactsSDK.mapDatabaseToContact(row.contacts).healthScore,
           eventType: row.events?.event_type,
           eventName: row.events?.event_name,
+          eventDate: row.events?.event_date,
           // Explicitly map these fields to ensure frontend gets them
           aiRationale: row.ai_rationale,
           generatedGifUrl: row.generated_gif_url

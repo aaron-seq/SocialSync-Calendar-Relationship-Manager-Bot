@@ -64,6 +64,9 @@ it('shows sample events and drafts with the person they belong to', async () => 
   expect(drafts.map(d => [d.contactName, d.eventType]).sort()).toEqual([
     ['Daniel Okafor', 'HOUSE_WARMING'], ['Maya Fernandes', 'BIRTHDAY'], ['Tom Becker', 'PROMOTION'],
   ]);
+  for (const draft of drafts) {
+    expect(draft.eventDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  }
 });
 
 it('takes a new draft from a template through review, sent and undo', async () => {
