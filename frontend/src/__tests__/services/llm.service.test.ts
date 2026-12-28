@@ -118,7 +118,7 @@ describe('generateDraftContent', () => {
   });
 
   it('should use fallback template when the API is unreachable', async () => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Connection refused'));
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Connection refused'));
 
     const result = await generateDraftContent(mockContact, mockEvent, { apiKey: 'gsk_test' });
 
@@ -132,11 +132,11 @@ describe('generateDraftContent', () => {
     const result = await generateDraftContent(mockContact, mockEvent, { apiKey: '' });
 
     expect(result.modelUsed).toBe('fallback-template');
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('should return the model completion when Groq responds', async () => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         model: 'llama-3.3-70b-versatile',
@@ -174,7 +174,7 @@ describe('generateDraftContent', () => {
     ['a JSON list', '["Happy Birthday Pri!"]'],
     ['plain text', 'Sure! Here is a message you could use.'],
   ])('should use the fallback template when the model returns %s', async (_case, content) => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: true,
       json: async () => ({ model: 'llama-3.3-70b-versatile', choices: [{ message: { content } }] }),
     });
@@ -187,7 +187,7 @@ describe('generateDraftContent', () => {
   });
 
   it('should fall back when Groq returns a non-OK status', async () => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 401,
       statusText: 'Unauthorized',
@@ -201,7 +201,7 @@ describe('generateDraftContent', () => {
   });
 
   it('should handle general check-in when no event provided', async () => {
-    (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Connection refused'));
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('Connection refused'));
 
     const result = await generateDraftContent(mockContact, null, { apiKey: 'gsk_test' });
 

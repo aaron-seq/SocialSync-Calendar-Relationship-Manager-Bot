@@ -50,18 +50,30 @@ async function settle<T>(promise: Promise<T>): Promise<T> {
 /**
  * Web Locks, which jsdom lacks: one holder at a time, in every tab. Only for
  * the app's own lock; the library's requests run at once, as without locks.
+ * Define `locks` on the real `navigator` so WebIDL getters like `userAgent`
+ * still pass brand checks.
  */
+let restoreLocks: (() => void) | undefined;
+
 function stubLocks() {
   let queue: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: {
-    request: (name: string, ...args: unknown[]) => {
-      const run = args[args.length - 1] as (lock: { name: string }) => unknown;
-      if (!name.startsWith('socialsync:')) return Promise.resolve(run({ name }));
-      const result = queue.then(() => run({ name }));
-      queue = result.catch(() => {});
-      return result;
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'locks');
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: (name: string, ...args: unknown[]) => {
+        const run = args[args.length - 1] as (lock: { name: string }) => unknown;
+        if (!name.startsWith('socialsync:')) return Promise.resolve(run({ name }));
+        const result = queue.then(() => run({ name }));
+        queue = result.catch(() => {});
+        return result;
+      },
     },
-  } }));
+  });
+  restoreLocks = () => {
+    if (previous) Object.defineProperty(navigator, 'locks', previous);
+    else Reflect.deleteProperty(navigator, 'locks');
+  };
 }
 
 beforeEach(() => {
@@ -84,6 +96,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  restoreLocks?.();
+  restoreLocks = undefined;
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -127,7 +141,9 @@ describe('ensureSession', () => {
     expect(result).toMatchObject({ success: false, error: { code: 'AUTH_ERROR' } });
 
     // Retry once the service is back: same account.
+    // auth-js >=2.120 caches a failed refresh for 60 s (REFRESH_FAILURE_COOLDOWN_MS).
     answer = () => json(200, session('owner'));
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(await settle(ensureSession())).toEqual({ success: true, data: 'owner' });
   });
 
@@ -310,8 +326,12 @@ describe('clearLocalAccount', () => {
     answer = () => json(500, { code: 'unexpected_failure', message: 'Database error' });
 
     await expect(settle(service.clearLocalAccount())).rejects.toThrow('Database error');
-    expect(storedUser()).toBe('owner');
+    expect(seen).not.toContain(null);
 
+    // auth-js <2.120 leaves the session in storage after a failed signOut, whereas
+    // >=2.120 removes it before calling /logout; store an expired session so the
+    // follow-up refusal verifies endingSession was reset on both versions.
+    store(session('owner', -60));
     answer = refused;
     await settle(service.getSupabaseClient().auth.refreshSession());
     expect(seen[seen.length - 1]).toBeNull();
@@ -357,7 +377,10 @@ describe('onSessionChange', () => {
     await settle(getSupabaseClient().auth.refreshSession());
     expect(new Set(seen)).toEqual(new Set(['owner']));
 
+    // auth-js >=2.120 preserves the session when a proactive refresh fails; advance
+    // past access-token expiry so the refusal ends the session and emits SIGNED_OUT.
     answer = refused;
+    vi.setSystemTime(Date.now() + 3601_000);
     await settle(getSupabaseClient().auth.refreshSession());
     expect(seen[seen.length - 1]).toBeNull();
 

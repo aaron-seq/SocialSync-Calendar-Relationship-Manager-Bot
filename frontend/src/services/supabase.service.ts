@@ -155,7 +155,11 @@ function sessionTimeout(): Promise<never> {
  * served over HTTPS) just run it.
  */
 function oneTabAtATime<T>(task: () => Promise<T>): Promise<T> {
-  return navigator.locks ? navigator.locks.request('socialsync:sign-up', task) : task();
+  return navigator.locks
+    ? new Promise<T>((resolve, reject) => {
+        navigator.locks.request('socialsync:sign-up', () => task().then(resolve, reject)).catch(reject);
+      })
+    : task();
 }
 
 /**
