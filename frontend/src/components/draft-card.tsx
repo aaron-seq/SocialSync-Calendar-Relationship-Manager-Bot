@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { GlassCard } from '@/components/ui/glass-card'
 import { cn, getAutomationPolicyStyle } from '@/lib/utils'
-import { Check, CheckCheck, Edit3, X, Image } from 'lucide-react'
+import { Check, CheckCheck, Copy, Edit3, X, Image } from 'lucide-react'
 import { AiRationaleCard } from '@/components/ui/ai-rationale-card'
 
 interface DraftCardProps {
@@ -22,6 +22,8 @@ interface DraftCardProps {
   onApprove?: () => void
   onEdit?: () => void
   onReject?: () => void
+  /** Copies the approved message text so the user can send it themselves. */
+  onCopy?: () => void
   /** The user sent the approved message themselves. */
   onMarkSent?: () => void
   onClick?: () => void
@@ -43,6 +45,7 @@ export function DraftCard({
   onApprove,
   onEdit,
   onReject,
+  onCopy,
   onMarkSent,
   onClick,
 }: DraftCardProps) {
@@ -130,7 +133,7 @@ export function DraftCard({
         
         {/* Actions */}
         {(status === 'WAITING_FOR_REVIEW' || status === 'APPROVED_WAITING') && (
-          <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/5">
             {status === 'WAITING_FOR_REVIEW' && (
               <motion.button
                 whileHover={{ scale: 1.02 }}
@@ -145,17 +148,31 @@ export function DraftCard({
             )}
 
             {status === 'APPROVED_WAITING' && (
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={(e) => { e.stopPropagation(); onMarkSent?.() }}
-                disabled={isBusy}
-                title="Records that you sent this message yourself and logs the contact"
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-cyber-emerald/20 text-cyber-emerald font-medium transition-all hover:bg-cyber-emerald/30 disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <CheckCheck className="w-4 h-4" />
-                Mark as sent
-              </motion.button>
+              <>
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={(e) => { e.stopPropagation(); onCopy?.() }}
+                  disabled={isBusy}
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-neon-violet/20 text-neon-violet font-medium transition-all hover:bg-neon-violet/30 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <Copy className="w-4 h-4" />
+                  Copy
+                </motion.button>
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.98 }}
+                  onClick={(e) => { e.stopPropagation(); onMarkSent?.() }}
+                  disabled={isBusy}
+                  title="Records that you sent this message yourself and logs the contact"
+                  className="flex-1 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-cyber-emerald/20 text-cyber-emerald font-medium transition-all hover:bg-cyber-emerald/30 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <CheckCheck className="w-4 h-4" />
+                  Mark as sent
+                </motion.button>
+              </>
             )}
             
             <motion.button

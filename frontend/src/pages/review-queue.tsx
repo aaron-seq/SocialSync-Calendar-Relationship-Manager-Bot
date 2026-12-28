@@ -10,7 +10,7 @@
  * - Context panel shows relationship health for informed decisions
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DraftCard } from '@/components/draft-card';
 import { GlassCard } from '@/components/ui/glass-card';
@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { LoadError } from '@/components/ui/load-error';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { cn, getHealthColor } from '@/lib/utils';
+import { logger } from '@/lib/logger';
 import { useDrafts, filterByStatus, countByStatus } from '@/bloc/messages/messages.bloc';
 import type { DraftWithContext } from '@/types';
 import { 
@@ -48,6 +49,14 @@ export function ReviewQueue() {
   const [editContent, setEditContent] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
   const actionPending = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message :
     typeof cause === 'object' && cause !== null && 'message' in cause ? String(cause.message) :
@@ -122,6 +131,30 @@ export function ReviewQueue() {
   
   const handleReject = async (id: string) => {
     await runAction(() => rejectDraft(id), 'Draft cancelled');
+  };
+
+  const handleCopy = async (draft: DraftWithContext) => {
+    const copyErrorMessage = 'Could not copy draft. Select the text and copy it manually.';
+    try {
+      const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+      if (!clipboard?.writeText) {
+        logger.warn('Clipboard API unavailable when copying draft', { draftId: draft.id });
+        addToast({ type: 'error', message: copyErrorMessage });
+        return;
+      }
+      await clipboard.writeText(draft.editedContent || draft.generatedContent);
+      if (mountedRef.current) {
+        addToast({ type: 'success', message: 'Draft copied' });
+      }
+    } catch (cause) {
+      logger.warn('Failed to copy draft to clipboard', {
+        draftId: draft.id,
+        error: cause instanceof Error ? cause.message : String(cause),
+      });
+      if (mountedRef.current) {
+        addToast({ type: 'error', message: copyErrorMessage });
+      }
+    }
   };
 
   const handleMarkSent = async (draft: DraftWithContext) => {
@@ -301,6 +334,7 @@ export function ReviewQueue() {
                 onApprove={() => handleApprove(draft)}
                 onEdit={() => handleEdit(draft.id)}
                 onReject={() => handleReject(draft.id)}
+                onCopy={() => { void handleCopy(draft); }}
                 onMarkSent={() => handleMarkSent(draft)}
               />
             ))}

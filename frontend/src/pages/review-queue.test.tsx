@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReviewQueue } from './review-queue';
 import { useDrafts } from '@/bloc/messages/messages.bloc';
+import { logger } from '@/lib/logger';
 import type { DraftWithContext } from '@/types';
 
 vi.mock('@/bloc/messages/messages.bloc', async importOriginal => ({
@@ -135,6 +136,82 @@ describe('ReviewQueue', () => {
       expect(await screen.findByText('Could not undo: Network down')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       expect(await screen.findByText('No longer marked as sent. Contact log removed.')).toBeInTheDocument();
+    });
+  });
+
+  describe('copy draft', () => {
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+
+    const setClipboard = (value: Partial<Clipboard> | undefined) => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value,
+        configurable: true,
+        writable: true,
+      });
+    };
+
+    beforeEach(() => {
+      vi.mocked(useDrafts).mockReturnValue({
+        ...useDrafts(),
+        drafts: [{ ...draft, status: 'APPROVED_WAITING' }],
+      });
+    });
+
+    afterEach(() => {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, 'clipboard');
+      }
+      vi.restoreAllMocks();
+    });
+
+    it('copies the generated text when unedited and confirms with a toast', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('Original message');
+      expect(await screen.findByText('Draft copied')).toBeInTheDocument();
+    });
+
+    it('copies the edited text instead of the generated text when edited', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      vi.mocked(useDrafts).mockReturnValue({
+        ...useDrafts(),
+        drafts: [{ ...draft, status: 'APPROVED_WAITING', editedContent: 'Edited message', userEdited: true }],
+      });
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('Edited message');
+      expect(await screen.findByText('Draft copied')).toBeInTheDocument();
+    });
+
+    it('shows an error toast and logs when clipboard write is rejected', async () => {
+      const writeText = vi.fn().mockRejectedValue(new Error('Permission denied'));
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      setClipboard({ writeText });
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(await screen.findByText('Could not copy draft. Select the text and copy it manually.')).toBeInTheDocument();
+      expect(screen.queryByText('Draft copied')).not.toBeInTheDocument();
+      expect(warnSpy).toHaveBeenCalledWith('Failed to copy draft to clipboard', {
+        draftId: 'draft-1',
+        error: 'Permission denied',
+      });
+    });
+
+    it('shows an error toast and logs when the Clipboard API is unavailable', async () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      setClipboard(undefined);
+      render(<ReviewQueue />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(await screen.findByText('Could not copy draft. Select the text and copy it manually.')).toBeInTheDocument();
+      expect(screen.queryByText('Draft copied')).not.toBeInTheDocument();
+      expect(warnSpy).toHaveBeenCalledWith('Clipboard API unavailable when copying draft', {
+        draftId: 'draft-1',
+      });
     });
   });
 
