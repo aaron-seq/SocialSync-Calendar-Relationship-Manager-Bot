@@ -173,7 +173,7 @@ export function Dashboard() {
               
               <div className="flex gap-3">
                 <button
-                  onClick={() => setShowGenerateModal(false)}
+                  onClick={() => { if (!isGenerating) setShowGenerateModal(false); }}
                   className="flex-1 py-3 rounded-xl border border-white/10 text-moon-dust hover:text-starlight hover:bg-white/5 transition-all"
                   disabled={isGenerating}
                 >

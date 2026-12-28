@@ -176,6 +176,22 @@ describe('Dashboard: Generate Draft', () => {
     expect(await screen.findByText('Contact not found')).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveValue('c6');
   });
+
+  it('keeps the dialog open and disables close controls while generating', () => {
+    vi.mocked(useDrafts).mockReturnValue({
+      drafts: [], isLoading: false, isGenerating: true, error: null, refetch: refetchDrafts, generateDraft,
+      approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(), markSent: vi.fn(), undoMarkSent: vi.fn(),
+    });
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+    const closeBtn = screen.getByRole('button', { name: 'Close modal' });
+    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+    expect(closeBtn).toBeDisabled();
+    expect(cancelBtn).toBeDisabled();
+    fireEvent.click(closeBtn);
+    fireEvent.click(cancelBtn);
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
+  });
 });
 
 describe('Dashboard: Upcoming list', () => {

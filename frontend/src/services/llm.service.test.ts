@@ -254,6 +254,29 @@ describe('generateDraftContent', () => {
     expect(result.modelUsed).toBe('llama-3.3-70b-versatile');
   });
 
+  it('should abort streamed responses exceeding MAX_RESPONSE_BYTES even without content-length', async () => {
+    const chunk = new Uint8Array(40_000).fill(65);
+    const cancel = vi.fn(async () => {});
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(chunk);
+        controller.enqueue(chunk);
+        controller.close();
+      },
+      cancel,
+    });
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers(),
+      body,
+    });
+
+    const result = await generateDraftContent(mockContact, mockEvent, { apiKey: 'gsk_test' });
+
+    expect(result.modelUsed).toBe('fallback-template');
+    expect(result.error).toBe('Groq API response exceeded size limit');
+  });
+
   it.each([
     'https://attacker.example/openai/v1',
     'http://api.groq.com/openai/v1',

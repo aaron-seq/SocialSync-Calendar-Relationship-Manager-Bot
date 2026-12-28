@@ -14,7 +14,7 @@ import type { Result } from '@/types';
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
-/** Prefix of every local storage and Cache Storage key this app writes itself. */
+/** Prefix of every Cache Storage key this app writes itself. */
 const CACHE_PREFIX = 'socialsync-';
 
 // Client initialization

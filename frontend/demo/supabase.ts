@@ -274,8 +274,8 @@ export async function createDemoSupabase() {
         }
         const text = Buffer.concat(chunks).toString('utf8');
         if (text) {
-          const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
-          if (contentType && !contentType.includes('application/json')) {
+          const mediaType = String(req.headers['content-type'] ?? '').split(';', 1)[0].trim().toLowerCase();
+          if (mediaType !== 'application/json') {
             throw new ApiError(415, 'unsupported_media_type', 'Expected application/json body');
           }
           const parsed: unknown = JSON.parse(text);

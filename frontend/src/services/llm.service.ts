@@ -218,6 +218,43 @@ export function isLLMConfigured(apiKey: string = DEFAULT_CONFIG.apiKey): boolean
  * Uses JSON mode so the model returns the {message, rationale} shape
  * parseResponse expects rather than prose we have to scrape.
  */
+async function readJsonWithLimit(response: Response): Promise<unknown> {
+  const contentLength = Number(response.headers?.get?.('content-length') ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
+    throw new Error('Groq API response exceeded size limit');
+  }
+
+  const reader = response.body?.getReader?.();
+  if (!reader) {
+    return response.json();
+  }
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw new Error('Groq API response exceeded size limit');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(merged));
+}
+
 async function callGroq(
   prompt: string,
   config: Required<LLMConfig>
@@ -252,12 +289,7 @@ async function callGroq(
     throw new Error(`Groq API error: ${response.status}`);
   }
 
-  const contentLength = Number(response.headers?.get?.('content-length') ?? 0);
-  if (Number.isFinite(contentLength) && contentLength > MAX_RESPONSE_BYTES) {
-    throw new Error('Groq API response exceeded size limit');
-  }
-
-  const data: unknown = await response.json();
+  const data: unknown = await readJsonWithLimit(response);
   const payload = data && typeof data === 'object' ? (data as Partial<GroqResponse>) : undefined;
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content) throw new Error('Groq API returned no completion');

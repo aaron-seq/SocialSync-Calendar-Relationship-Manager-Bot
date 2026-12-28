@@ -323,6 +323,28 @@ describe('Contacts page: failures', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
     expect(await screen.findByText('The draft could not be saved')).toBeInTheDocument();
   });
+
+  it('cancels the redirect timer when unmounted after generating a draft', async () => {
+    const setSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      generateDraft.mockResolvedValue(undefined);
+      const { unmount } = renderPage();
+      fireEvent.click(screen.getByText('Alex Kim'));
+      fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+      expect(await screen.findByText('Draft created! Redirecting to War Room...')).toBeInTheDocument();
+
+      const redirectCallIndex = setSpy.mock.calls.findIndex(([, delay]) => delay === 1000);
+      expect(redirectCallIndex).toBeGreaterThanOrEqual(0);
+      const redirectTimerId = setSpy.mock.results[redirectCallIndex]?.value;
+
+      unmount();
+      expect(clearSpy).toHaveBeenCalledWith(redirectTimerId);
+    } finally {
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
+  });
 });
 
 describe('Contacts page: tag filter and open log panel', () => {

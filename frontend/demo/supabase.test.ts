@@ -118,12 +118,18 @@ it('rejects cross-origin and cross-port mutations, unsupported methods, bad limi
     expect(res.status).toBe(403);
   }
 
-  const badContentType = await fetch(`${base}/rest/v1/rpc/delete_my_data`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: '{}',
-  });
-  expect(badContentType.status).toBe(415);
+  for (const headers of [
+    { 'Content-Type': 'text/plain' },
+    { 'Content-Type': 'text/plain; x=application/json' },
+    {} as Record<string, string>,
+  ]) {
+    const badContentType = await fetch(`${base}/rest/v1/rpc/delete_my_data`, {
+      method: 'POST',
+      headers,
+      body: '{}',
+    });
+    expect(badContentType.status).toBe(415);
+  }
 
   expect((await fetch(`${base}/rest/v1/contacts`, { method: 'PUT', body: '{}' })).status).toBe(405);
   expect((await fetch(`${base}/auth/v1/signup`, { method: 'GET' })).status).toBe(405);
