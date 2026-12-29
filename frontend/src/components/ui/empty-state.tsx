@@ -49,14 +49,14 @@ export function EmptyState({
   return (
     <GlassCard className={cn('p-12 text-center', className)}>
       <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-void-slate/50 flex items-center justify-center">
-        <Icon className="w-8 h-8 text-moon-dust/50" />
+        <Icon className="w-8 h-8 text-moon-dust/80" />
       </div>
       
       <h3 className="text-lg font-display font-medium text-starlight mb-2">
         {title}
       </h3>
       
-      <p className="text-sm text-moon-dust/70 max-w-sm mx-auto">
+      <p className="text-sm text-moon-dust/80 max-w-sm mx-auto">
         {description}
       </p>
       

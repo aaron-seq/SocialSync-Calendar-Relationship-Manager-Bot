@@ -286,7 +286,7 @@ export function EventForm({
               value={eventName}
               onChange={(e) => setEventName(e.target.value)}
               placeholder="Enter custom event name..."
-              className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors"
+              className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors"
             />
           </div>
         )}
@@ -325,9 +325,9 @@ export function EventForm({
               placeholder="e.g., 1990"
               min="1900"
               max="2100"
-              className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors"
+              className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors"
             />
-            <p className="text-xs text-moon-dust/50 mt-1">For calculating age/years</p>
+            <p className="text-xs text-moon-dust/80 mt-1">For calculating age/years</p>
           </div>
         </div>
         
@@ -429,7 +429,7 @@ export function EventForm({
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Any additional notes..."
             rows={3}
-            className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors resize-none"
+            className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors resize-none"
           />
         </div>
         

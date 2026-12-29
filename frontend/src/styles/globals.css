@@ -20,6 +20,9 @@
   /* Smooth scrolling */
   html {
     scroll-behavior: smooth;
+    /* Native controls (the date picker's calendar icon and popup) render
+       dark, matching the app, instead of black on the dark background. */
+    color-scheme: dark;
   }
 
   /* Custom scrollbar */

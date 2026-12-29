@@ -80,7 +80,7 @@ export function TagsInput({ id, value, onChange, suggestions = [] }: TagsInputPr
             if (draft.trim()) commit(draft);
             setDraft('');
           }}
-          className="flex-1 min-w-24 bg-transparent text-starlight placeholder:text-moon-dust/50 focus:outline-none text-sm py-0.5"
+          className="flex-1 min-w-24 bg-transparent text-starlight placeholder:text-moon-dust/80 focus:outline-none text-sm py-0.5"
         />
       </div>
       {unused.length > 0 && (

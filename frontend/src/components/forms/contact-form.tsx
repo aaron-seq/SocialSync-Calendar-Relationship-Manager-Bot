@@ -228,7 +228,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
                 placeholder="John Doe"
                 className={cn(
                   'w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50',
-                  'border text-starlight placeholder:text-moon-dust/50',
+                  'border text-starlight placeholder:text-moon-dust/80',
                   'focus:outline-none focus:border-neon-violet/50 transition-colors',
                   errors.fullName ? 'border-toxic-rose/50' : 'border-white/10'
                 )}
@@ -250,7 +250,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
               placeholder="Johnny"
-              className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors"
+              className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors"
             />
           </div>
         </div>
@@ -277,7 +277,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
                   placeholder="+1 555-0123"
                   className={cn(
                     'w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50',
-                    'border text-starlight placeholder:text-moon-dust/50',
+                    'border text-starlight placeholder:text-moon-dust/80',
                     'focus:outline-none focus:border-neon-violet/50 transition-colors',
                     errors.phoneNumber ? 'border-toxic-rose/50' : 'border-white/10'
                   )}
@@ -303,7 +303,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
                   placeholder="john@example.com"
                   className={cn(
                     'w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50',
-                    'border text-starlight placeholder:text-moon-dust/50',
+                    'border text-starlight placeholder:text-moon-dust/80',
                     'focus:outline-none focus:border-neon-violet/50 transition-colors',
                     errors.email ? 'border-toxic-rose/50' : 'border-white/10'
                   )}
@@ -328,7 +328,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
                 value={instagramHandle}
                 onChange={(e) => setInstagramHandle(e.target.value)}
                 placeholder="@johndoe"
-                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors"
+                className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors"
               />
             </div>
           </div>
@@ -400,7 +400,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
               }}
               className="w-full accent-neon-violet"
             />
-            <div className="flex justify-between text-xs text-moon-dust/50">
+            <div className="flex justify-between text-xs text-moon-dust/80">
               <span>Acquaintance</span>
               <span>Soulmate</span>
             </div>
@@ -416,7 +416,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
               )}>{healthScore}%</span>
             </label>
             {isScoreCalculated ? (
-              <p className="text-xs text-moon-dust/50">
+              <p className="text-xs text-moon-dust/80">
                 Worked out from your last contact and intimacy level, so it can't be set by hand.
               </p>
             ) : (
@@ -434,7 +434,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
                     healthScore >= 40 ? 'accent-solar-amber' : 'accent-toxic-rose'
                   )}
                 />
-                <div className="flex justify-between text-xs text-moon-dust/50">
+                <div className="flex justify-between text-xs text-moon-dust/80">
                   <span>Critical</span>
                   <span>Needs Attention</span>
                   <span>Healthy</span>
@@ -494,7 +494,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
             Tags
           </label>
           <TagsInput id="tags" value={tags} onChange={(next) => { setTags(next); setTagsEdited(true); }} suggestions={tagSuggestions} />
-          <p className="text-xs text-moon-dust/50 mt-1">Optional. Press Enter or type a comma to add.</p>
+          <p className="text-xs text-moon-dust/80 mt-1">Optional. Press Enter or type a comma to add.</p>
         </div>
         
         {/* Notes */}
@@ -508,7 +508,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Any additional notes about this contact..."
             rows={3}
-            className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors resize-none"
+            className="w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors resize-none"
           />
         </div>
         

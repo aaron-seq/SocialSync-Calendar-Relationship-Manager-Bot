@@ -53,7 +53,7 @@ VITE_GROQ_API_KEY=gsk_...        # optional`}
           with sample people.
         </p>
 
-        <p className="text-xs text-moon-dust/70 mt-5">
+        <p className="text-xs text-moon-dust/80 mt-5">
           AI drafts: {isLLMConfigured()
             ? 'Groq key detected.'
             : 'no Groq key — drafts will use built-in templates.'}

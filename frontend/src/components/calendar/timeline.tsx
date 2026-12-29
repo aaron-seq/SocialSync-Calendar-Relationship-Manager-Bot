@@ -156,9 +156,9 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
         {/* Empty State */}
         {sortedDates.length === 0 && (
           <div className="text-center py-12">
-            <CalendarIcon className="w-12 h-12 text-moon-dust/50 mx-auto mb-4" />
+            <CalendarIcon className="w-12 h-12 text-moon-dust/80 mx-auto mb-4" />
             <h3 className="text-lg font-medium text-moon-dust">No upcoming events</h3>
-            <p className="text-sm text-moon-dust/70">Add events to your contacts to see them here</p>
+            <p className="text-sm text-moon-dust/80">Add events to your contacts to see them here</p>
           </div>
         )}
       </div>

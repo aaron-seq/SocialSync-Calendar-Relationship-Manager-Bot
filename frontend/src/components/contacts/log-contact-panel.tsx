@@ -92,7 +92,7 @@ export function LogContactPanel({ defaultLabel, defaultType = 'MESSAGE_SENT', on
             rows={2}
             maxLength={500}
             placeholder="Kept private, never sent to the AI"
-            className="w-full px-3 py-2 rounded-lg bg-void-slate/50 border border-white/10 text-sm text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 resize-none"
+            className="w-full px-3 py-2 rounded-lg bg-void-slate/50 border border-white/10 text-sm text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 resize-none"
           />
           <div className="flex gap-2">
             <button type="button" className="flex-1 btn-neon text-sm" onClick={close} disabled={isLogging}>
