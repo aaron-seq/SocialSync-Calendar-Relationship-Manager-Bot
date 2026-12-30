@@ -170,7 +170,7 @@ export function Settings() {
           You are signed in anonymously. Your data is tied to this browser and is not
           shared across devices.
         </p>
-        <p className="text-xs text-moon-dust/60 font-mono mt-2 break-all">
+        <p className="text-xs text-moon-dust/80 font-mono mt-2 break-all">
           {userId === undefined ? 'Loading…' : userId ? `User ID: ${userId}` : 'Could not read your user ID'}
         </p>
         <div className="mt-4 pt-4 border-t border-white/5">

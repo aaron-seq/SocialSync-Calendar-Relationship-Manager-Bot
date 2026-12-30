@@ -36,13 +36,13 @@ export function AiRationaleCard({ rationale, modelUsed, className }: AiRationale
       <p className="text-sm text-starlight/90 leading-relaxed italic">"{rationale}"</p>
 
       <div className="flex items-center justify-between pt-2 border-t border-white/5">
-        <span className="text-[10px] text-moon-dust/50 font-mono">
+        <span className="text-[10px] text-moon-dust/80 font-mono">
           {modelUsed ? `Model: ${modelUsed}` : 'Model: unknown'}
         </span>
 
         <div className="group relative">
           <button
-            className="p-1.5 rounded-lg hover:bg-white/5 text-moon-dust/50 hover:text-neon-violet transition-colors"
+            className="p-1.5 rounded-lg hover:bg-white/5 text-moon-dust/80 hover:text-neon-violet transition-colors"
             aria-label="What is this?"
           >
             <HelpCircle className="w-3.5 h-3.5" />

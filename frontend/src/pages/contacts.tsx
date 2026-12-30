@@ -271,7 +271,7 @@ export function Contacts() {
             placeholder="Search name, email or tag..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/50 focus:outline-none focus:border-neon-violet/50 transition-colors"
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight placeholder:text-moon-dust/80 focus:outline-none focus:border-neon-violet/50 transition-colors"
           />
         </div>
         <ContactFilterMenu filters={filters} onChange={setFilters} tags={allTags} />
@@ -292,9 +292,9 @@ export function Contacts() {
           
           {filteredContacts.length === 0 && contacts.length > 0 && (
             <GlassCard className="p-12 text-center">
-              <Users className="w-12 h-12 text-moon-dust/50 mx-auto mb-4" />
+              <Users className="w-12 h-12 text-moon-dust/80 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-moon-dust">No contacts found</h3>
-              <p className="text-sm text-moon-dust/70 mt-1">Try a different search or filter</p>
+              <p className="text-sm text-moon-dust/80 mt-1">Try a different search or filter</p>
             </GlassCard>
           )}
           
@@ -522,7 +522,7 @@ export function Contacts() {
                   )}
                   
                   {!selectedContact.phoneNumber && !selectedContact.email && !selectedContact.instagramHandle && (
-                    <p className="text-sm text-moon-dust/50 text-center py-2">No contact info added</p>
+                    <p className="text-sm text-moon-dust/80 text-center py-2">No contact info added</p>
                   )}
                 </div>
                 

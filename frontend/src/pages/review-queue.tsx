@@ -310,7 +310,7 @@ export function ReviewQueue() {
             <GlassCard className="p-12 text-center">
               <CheckCircle className="w-12 h-12 text-cyber-emerald/50 mx-auto mb-4" />
               <h3 className="text-lg font-medium text-moon-dust">All caught up!</h3>
-              <p className="text-sm text-moon-dust/70 mt-1">No messages match this filter</p>
+              <p className="text-sm text-moon-dust/80 mt-1">No messages match this filter</p>
             </GlassCard>
           )}
         </div>

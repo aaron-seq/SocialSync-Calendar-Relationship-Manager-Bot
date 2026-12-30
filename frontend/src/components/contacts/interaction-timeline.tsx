@@ -37,9 +37,9 @@ export function InteractionTimeline({ logs, isLoading = false, error = null, onR
       {error ? (
         <LoadError what="recent contact" error={error} onRetry={onRetry} />
       ) : isLoading && logs.length === 0 ? (
-        <p className="text-sm text-moon-dust/70">Loading…</p>
+        <p className="text-sm text-moon-dust/80">Loading…</p>
       ) : logs.length === 0 ? (
-        <p className="text-sm text-moon-dust/50 text-center py-2">No contact logged yet</p>
+        <p className="text-sm text-moon-dust/80 text-center py-2">No contact logged yet</p>
       ) : (
         <ul className="space-y-2">
           {logs.map(log => {
