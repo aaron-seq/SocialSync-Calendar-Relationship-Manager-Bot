@@ -249,6 +249,7 @@ export interface DraftWithContext extends Draft {
   contactAvatar?: string;
   eventType?: EventType;
   eventName?: string;
+  eventDate?: string;
   healthScore: number;
 }
 

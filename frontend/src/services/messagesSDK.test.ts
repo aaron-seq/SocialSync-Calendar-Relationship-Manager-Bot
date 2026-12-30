@@ -110,7 +110,10 @@ describe('MessagesSDK generation', () => {
     const result = await MessagesSDK.generateDraft(contact.id, event.id);
     expect(generateDraftContent).toHaveBeenCalledWith(expect.objectContaining({ fullName: contact.full_name }),
       expect.objectContaining({ eventDate: event.event_date, significanceLevel: 'HIGH', notes: event.notes }));
-    expect(result.data).toMatchObject({ contactName: contact.full_name, contactAvatar: contact.avatar_url, healthScore: 80, eventName: 'Birthday' });
+    expect(result.data).toMatchObject({
+      contactName: contact.full_name, contactAvatar: contact.avatar_url, healthScore: 80,
+      eventName: 'Birthday', eventDate: event.event_date,
+    });
   });
 
   it.each(['FORCE_AUTO', 'USE_CONTACT_DEFAULT'])('requires review for fallback templates even with %s', async override => {
@@ -162,6 +165,23 @@ describe('MessagesSDK.getPendingDrafts', () => {
     expect(select).toMatch(/contacts\([^)]*last_interaction_date[^)]*\)/);
     expect(select).toMatch(/contacts\([^)]*intimacy_level[^)]*\)/);
     expect(result.data![0].healthScore).toBe(0);
+  });
+
+  it('selects and maps events.event_date for event drafts', async () => {
+    let select = '';
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      select = new URL(String(input)).searchParams.get('select') ?? '';
+      return json([{
+        id: 'draft-1', contact_id: contact.id, event_id: event.id,
+        status: 'WAITING_FOR_REVIEW', generated_content: 'Happy Birthday!',
+        scheduled_send_time: '2026-11-20T00:00:00+00:00',
+        events: { event_type: 'BIRTHDAY', event_name: 'Birthday', event_date: '2026-11-20' },
+        contacts: { full_name: contact.full_name, health_score: 80, intimacy_level: 7 },
+      }]);
+    }));
+    const result = await MessagesSDK.getPendingDrafts();
+    expect(select).toMatch(/events\([^)]*event_date[^)]*\)/);
+    expect(result.data![0]).toMatchObject({ eventType: 'BIRTHDAY', eventDate: '2026-11-20' });
   });
 });
 
