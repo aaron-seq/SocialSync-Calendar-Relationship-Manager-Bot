@@ -48,7 +48,9 @@ it('shows an old weekly recurrence and a one-time SQL date together on their loc
     const path = new URL(String(input)).pathname;
     const rows = responses[path];
     if (!rows) throw new Error('Unexpected request to ' + path);
-    return new Response(JSON.stringify(rows), { headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify(rows), {
+      headers: { 'Content-Type': 'application/json', 'Content-Range': `*/${rows.length}` },
+    });
   }));
 
   render(<Calendar />);

@@ -1,5 +1,6 @@
 
 import { getSupabaseClient, getUserId } from './supabase.service';
+import { readAllPages } from './accountSDK';
 import { telemetry } from '@/utils/telemetry';
 import { calculateHealthScore, calculateGhostingRisk } from '@/utils/relationship-math';
 import type { Contact } from '@/types';
@@ -19,17 +20,15 @@ export class ContactsSDK {
   static async getContacts(): Promise<SDKResponse<Contact[]>> {
     return telemetry.measure('ContactsSDK.getContacts', async () => {
       try {
-        const { data, error } = await this.client
-          .from('contacts')
-          .select('*')
-          // Stable name order; the contacts bloc sorts by urgency from the
-          // recomputed values (the stored health_score can be stale).
-          .order('full_name', { ascending: true });
+        const data = await readAllPages<Record<string, unknown> & { id: string }>('contacts', () =>
+          this.client.from('contacts').select('*', { count: 'exact' })
+        );
 
-        if (error) throw error;
-
-        // Map snake_case rows to the camelCase Contact type
-        const contacts: Contact[] = data.map(this.mapDatabaseToContact);
+        // Map snake_case rows to the camelCase Contact type, then sort by name
+        // (keyset pagination orders by id; the contacts bloc sorts by urgency).
+        const contacts: Contact[] = data
+          .map(this.mapDatabaseToContact)
+          .sort((a, b) => a.fullName.localeCompare(b.fullName));
 
         return { success: true, data: contacts, error: null };
       } catch (err) {
@@ -77,11 +76,13 @@ export class ContactsSDK {
 
   /**
    * Update an existing contact. Only supplied fields are written; an empty
-   * string clears the field.
+   * string clears the field. Pass `expectedUpdatedAt` to reject stale writes
+   * when the row changed in another tab.
    */
   static async updateContact(
     id: string,
-    updates: Partial<Contact>
+    updates: Partial<Contact>,
+    expectedUpdatedAt?: string
   ): Promise<SDKResponse<Contact>> {
     return telemetry.measure('ContactsSDK.updateContact', async () => {
       try {
@@ -90,14 +91,22 @@ export class ContactsSDK {
           updated_at: new Date().toISOString(),
         };
 
-        const { data, error } = await this.client
+        let query = this.client
           .from('contacts')
           .update(payload)
-          .eq('id', id)
-          .select()
-          .single();
+          .eq('id', id);
+        if (expectedUpdatedAt !== undefined) {
+          query = query.eq('updated_at', expectedUpdatedAt);
+        }
 
-        if (error) throw error;
+        const { data, error } = await query.select().single();
+
+        if (error) {
+          if (error.code === 'PGRST116' && expectedUpdatedAt !== undefined) {
+            throw new Error('This contact changed elsewhere or was deleted. Refresh the list and try again.');
+          }
+          throw error;
+        }
 
         telemetry.track('contact.updated', { contactId: id });
         return { success: true, data: this.mapDatabaseToContact(data), error: null };

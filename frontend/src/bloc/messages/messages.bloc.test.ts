@@ -21,18 +21,48 @@ beforeEach(() => vi.resetAllMocks());
 it('updates the displayed edited text and returns an approved draft to review', async () => {
   vi.mocked(MessagesSDK.getPendingDrafts).mockResolvedValue({ success: true, data: [draft], error: null });
   const updatedAt = '2026-12-01T09:31:00.654321+00:00';
+  const approvedAt = '2026-12-01T09:32:00.987654+00:00';
   vi.mocked(MessagesSDK.updateDraft).mockResolvedValue({ success: true, data: { updatedAt }, error: null });
-  vi.mocked(MessagesSDK.approveDraft).mockResolvedValue({ success: true, data: undefined, error: null });
+  vi.mocked(MessagesSDK.approveDraft).mockResolvedValue({ success: true, data: { updatedAt: approvedAt }, error: null });
+  vi.mocked(MessagesSDK.rejectDraft).mockResolvedValue({ success: true, data: undefined, error: null });
   const { result } = renderHook(() => useMessages());
   await waitFor(() => expect(result.current.isLoading).toBe(false));
   await act(async () => { await result.current.updateDraft(draft.id, ' Second edit '); });
+  expect(MessagesSDK.updateDraft).toHaveBeenCalledWith(draft.id, 'Second edit', draft.updatedAt);
   expect(result.current.drafts[0]).toMatchObject({
-    generatedContent: 'Second edit', editedContent: 'Second edit', status: 'WAITING_FOR_REVIEW',
+    generatedContent: 'Second edit', editedContent: 'Second edit', status: 'WAITING_FOR_REVIEW', updatedAt,
   });
   // The edited draft can be approved: the bloc holds the version its own edit made.
   await act(async () => { await result.current.approveDraft(result.current.drafts[0]); });
   expect(MessagesSDK.approveDraft).toHaveBeenCalledWith(draft.id, updatedAt);
-  expect(result.current.drafts[0].status).toBe('APPROVED_WAITING');
+  expect(result.current.drafts[0]).toMatchObject({ status: 'APPROVED_WAITING', updatedAt: approvedAt });
+  // Immediate cancel after approve uses the fresh updatedAt returned by approveDraft.
+  await act(async () => { await result.current.rejectDraft(draft.id); });
+  expect(MessagesSDK.rejectDraft).toHaveBeenCalledWith(draft.id, approvedAt);
+  expect(result.current.drafts).toEqual([]);
+});
+
+it('discards out-of-order draft fetches so older responses never overwrite newer ones', async () => {
+  let resolveFirst!: (v: Awaited<ReturnType<typeof MessagesSDK.getPendingDrafts>>) => void;
+  let resolveSecond!: (v: Awaited<ReturnType<typeof MessagesSDK.getPendingDrafts>>) => void;
+  vi.mocked(MessagesSDK.getPendingDrafts)
+    .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { resolveSecond = resolve; }));
+
+  const { result } = renderHook(() => useMessages());
+  act(() => { void result.current.refetch(); });
+
+  await act(async () => {
+    resolveSecond({ success: true, data: [draft], error: null });
+  });
+  expect(result.current.drafts).toEqual([draft]);
+  expect(result.current.error).toBeNull();
+
+  await act(async () => {
+    resolveFirst({ success: false, data: null, error: new Error('stale failure') });
+  });
+  expect(result.current.drafts).toEqual([draft]);
+  expect(result.current.error).toBeNull();
 });
 
 it('keeps the queue and the error while a failed background refetch is retried', async () => {

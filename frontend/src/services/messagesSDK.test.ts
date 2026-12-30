@@ -3,6 +3,7 @@ import { subDays } from 'date-fns';
 import { MessagesSDK } from './messagesSDK';
 import { ContactsSDK } from './contactsSDK';
 import { generateDraftContent } from './llm.service';
+import { telemetry } from '@/utils/telemetry';
 import type { AutoPolicy, AutomationOverride, MessageStatus, SignificanceLevel } from '@/types';
 
 // Exercise the real Supabase query builder against a disposable HTTP fixture.
@@ -33,8 +34,8 @@ const generated = { content: 'Happy birthday, Alex!', rationale: 'Warm greeting'
 
 afterEach(() => vi.unstubAllGlobals());
 
-function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+function json(data: unknown, status = 200, headers?: Record<string, string>) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
 describe('MessagesSDK generation', () => {
@@ -97,7 +98,7 @@ describe('MessagesSDK generation', () => {
     const result = await MessagesSDK.generateDraft(contact.id);
     const [draftContact] = vi.mocked(generateDraftContent).mock.calls[0];
 
-    vi.stubGlobal('fetch', vi.fn(async () => json([contactRow])));
+    vi.stubGlobal('fetch', vi.fn(async () => json([contactRow], 200, { 'Content-Range': '*/1' })));
     const listed = await ContactsSDK.getContacts();
     expect(draftContact).toEqual(listed.data![0]);
     expect(draftContact).toMatchObject({
@@ -156,12 +157,46 @@ describe('MessagesSDK.getPendingDrafts', () => {
           full_name: contact.full_name, health_score: 95, intimacy_level: 9,
           last_interaction_date: subDays(new Date(), 90).toISOString(),
         },
-      }]);
+      }], 200, { 'Content-Range': '*/1' });
     }));
     const result = await MessagesSDK.getPendingDrafts();
     expect(select).toMatch(/contacts\([^)]*last_interaction_date[^)]*\)/);
     expect(select).toMatch(/contacts\([^)]*intimacy_level[^)]*\)/);
     expect(result.data![0].healthScore).toBe(0);
+  });
+
+  it('pages across multiple keyset pages with count=exact and sorts by scheduled_send_time', async () => {
+    const contacts = { full_name: contact.full_name, health_score: 80, intimacy_level: 7 };
+    const rows = [
+      { id: 'd1', contact_id: contact.id, status: 'WAITING_FOR_REVIEW', generated_content: 'Later', scheduled_send_time: '2026-12-03T10:00:00Z', events: null, contacts },
+      { id: 'd2', contact_id: contact.id, status: 'WAITING_FOR_REVIEW', generated_content: 'Unscheduled', scheduled_send_time: null, events: null, contacts },
+      { id: 'd3', contact_id: contact.id, status: 'WAITING_FOR_REVIEW', generated_content: 'Soonest', scheduled_send_time: '2026-12-01T10:00:00Z', events: null, contacts },
+    ];
+    const requested: URL[] = [];
+    const prefers: (string | null)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      requested.push(url);
+      prefers.push(new Headers(init?.headers).get('prefer'));
+      const gt = url.searchParams.get('id')?.replace(/^gt\./, '');
+      const remaining = gt ? rows.filter(r => r.id > gt) : rows;
+      return json(remaining.slice(0, 2), 200, { 'Content-Range': `*/${remaining.length}` });
+    }));
+
+    const result = await MessagesSDK.getPendingDrafts();
+
+    expect(result.success).toBe(true);
+    expect(result.data?.map(d => d.id)).toEqual(['d3', 'd1', 'd2']);
+    expect(requested.map(u => u.searchParams.get('id'))).toEqual([null, 'gt.d2']);
+    for (const url of requested) expect(url.searchParams.get('order')).toBe('id.asc');
+    for (const prefer of prefers) expect(prefer).toContain('count=exact');
+  });
+
+  it('fails when the server omits content-range', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json([])));
+    const result = await MessagesSDK.getPendingDrafts();
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/count/i);
   });
 });
 
@@ -171,6 +206,7 @@ describe('MessagesSDK queue transitions', () => {
   const editedAt = '2026-12-01T09:31:00.654321+00:00';
   let row: { id: string; status: MessageStatus; generated_content: string; edited_content?: string; updated_at: string };
   beforeEach(() => {
+    vi.clearAllMocks();
     row = { id: 'draft-1', status: 'WAITING_FOR_REVIEW', generated_content: 'Original', updated_at: loadedAt };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -184,9 +220,13 @@ describe('MessagesSDK queue transitions', () => {
     }));
   });
 
-  it('approves a draft awaiting review', async () => {
-    expect((await MessagesSDK.approveDraft(row.id, loadedAt)).success).toBe(true);
+  it('approves a draft awaiting review and returns the new updatedAt', async () => {
+    const result = await MessagesSDK.approveDraft(row.id, loadedAt);
+    expect(result).toEqual({ success: true, data: { updatedAt: editedAt }, error: null });
     expect(row.status).toBe('APPROVED_WAITING');
+    // Immediate cancel using the returned version succeeds without refetching.
+    expect((await MessagesSDK.rejectDraft(row.id, result.data!.updatedAt)).success).toBe(true);
+    expect(row.status).toBe('CANCELLED');
   });
 
   it('refuses to approve text that changed after the draft was loaded', async () => {
@@ -194,6 +234,27 @@ describe('MessagesSDK queue transitions', () => {
     const result = await MessagesSDK.approveDraft(row.id, loadedAt);
     expect(result.error?.message).toMatch(/Refresh the queue/);
     expect(row.status).toBe('WAITING_FOR_REVIEW');
+  });
+
+  it('refuses to edit or cancel a draft that changed since it was loaded', async () => {
+    Object.assign(row, { generated_content: 'Edited in another tab', updated_at: editedAt });
+    const edit = await MessagesSDK.updateDraft(row.id, 'My edit', loadedAt);
+    const reject = await MessagesSDK.rejectDraft(row.id, loadedAt);
+    expect(edit.success).toBe(false);
+    expect(edit.error?.message).toMatch(/Refresh the queue/);
+    expect(reject.success).toBe(false);
+    expect(reject.error?.message).toMatch(/Refresh the queue/);
+    expect(row.generated_content).toBe('Edited in another tab');
+    expect(row.status).toBe('WAITING_FOR_REVIEW');
+  });
+
+  it('tracks errors in telemetry for approveDraft, updateDraft, and rejectDraft', async () => {
+    await MessagesSDK.approveDraft('missing', loadedAt);
+    await MessagesSDK.updateDraft('missing', 'Changed', loadedAt);
+    await MessagesSDK.rejectDraft('missing', loadedAt);
+    expect(telemetry.trackError).toHaveBeenCalledWith(expect.any(Error), 'MessagesSDK.approveDraft');
+    expect(telemetry.trackError).toHaveBeenCalledWith(expect.any(Error), 'MessagesSDK.updateDraft');
+    expect(telemetry.trackError).toHaveBeenCalledWith(expect.any(Error), 'MessagesSDK.rejectDraft');
   });
 
   it('returns the new version after an edit, so the edited draft can be approved', async () => {

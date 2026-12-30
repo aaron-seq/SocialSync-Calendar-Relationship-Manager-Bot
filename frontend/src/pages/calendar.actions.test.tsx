@@ -31,7 +31,11 @@ const yearly = {
 };
 
 function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (Array.isArray(data)) {
+    headers['Content-Range'] = data.length > 0 ? `0-${data.length - 1}/${data.length}` : '*/0';
+  }
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
 let requests: Array<{ method: string; url: URL }>;
@@ -77,7 +81,7 @@ it('keeps the contacts error up until the retry has an answer', async () => {
   contactsResponse = () => json({ message: 'contacts down' }, 500);
   render(<Calendar />);
   const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('Could not load contacts: contacts down');
+  expect(alert).toHaveTextContent('Could not load contacts: Could not read contacts: contacts down');
 
   let resolveContacts: (response: Response) => void = () => {};
   contactsResponse = () => new Promise(resolve => { resolveContacts = resolve; });

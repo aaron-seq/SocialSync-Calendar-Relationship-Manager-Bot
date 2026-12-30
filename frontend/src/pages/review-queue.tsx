@@ -36,6 +36,7 @@ interface EditingDraft {
   id: string;
   contactName: string;
   content: string;
+  updatedAt: string;
 }
 
 export function ReviewQueue() {
@@ -99,6 +100,7 @@ export function ReviewQueue() {
         id: draft.id,
         contactName: draft.contactName,
         content: draft.editedContent || draft.generatedContent,
+        updatedAt: draft.updatedAt,
       });
       setEditContent(draft.editedContent || draft.generatedContent);
     }
@@ -107,7 +109,7 @@ export function ReviewQueue() {
   const handleSaveEdit = async () => {
     if (editingDraft && editContent.trim()) {
       await runAction(async () => {
-        await updateDraft(editingDraft.id, editContent.trim());
+        await updateDraft(editingDraft.id, editContent.trim(), editingDraft.updatedAt);
         setEditingDraft(null);
         setEditContent('');
       }, 'Draft updated; review and approve the revised message');
@@ -120,8 +122,8 @@ export function ReviewQueue() {
     setEditContent('');
   };
   
-  const handleReject = async (id: string) => {
-    await runAction(() => rejectDraft(id), 'Draft cancelled');
+  const handleReject = async (draft: DraftWithContext) => {
+    await runAction(() => rejectDraft(draft.id, draft.updatedAt), 'Draft cancelled');
   };
 
   const handleMarkSent = async (draft: DraftWithContext) => {
@@ -300,7 +302,7 @@ export function ReviewQueue() {
                 onClick={() => setSelectedDraft(draft.id)}
                 onApprove={() => handleApprove(draft)}
                 onEdit={() => handleEdit(draft.id)}
-                onReject={() => handleReject(draft.id)}
+                onReject={() => handleReject(draft)}
                 onMarkSent={() => handleMarkSent(draft)}
               />
             ))}

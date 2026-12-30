@@ -122,6 +122,28 @@ describe('useInteractions', () => {
     expect(result.current.error).toBeNull();
   });
 
+  it('discards out-of-order fetches for the same contact', async () => {
+    let resolveFirst!: (v: Awaited<ReturnType<typeof InteractionsSDK.list>>) => void;
+    let resolveSecond!: (v: Awaited<ReturnType<typeof InteractionsSDK.list>>) => void;
+    vi.mocked(InteractionsSDK.list)
+      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { resolveSecond = resolve; }));
+
+    const { result } = renderHook(() => useInteractions('c1'));
+    act(() => { void result.current.refetch(); });
+
+    const fresh = log({ id: 'fresh-log' });
+    await act(async () => {
+      resolveSecond({ success: true, data: [fresh], error: null });
+    });
+    expect(result.current.logs).toEqual([fresh]);
+
+    await act(async () => {
+      resolveFirst({ success: true, data: [log({ id: 'stale-log' })], error: null });
+    });
+    expect(result.current.logs).toEqual([fresh]);
+  });
+
   it('quick-logs with the contact default, refreshes the timeline and tells the caller', async () => {
     const onChange = vi.fn();
     const { result } = renderHook(() => useInteractions('c1', { onChange }));

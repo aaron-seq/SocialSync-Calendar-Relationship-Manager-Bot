@@ -38,6 +38,43 @@ describe('useEvents() when a refetch fails', () => {
     await act(async () => { finish(); });
     expect(result.current).toMatchObject({ events: [], error: null, isLoading: false });
   });
+
+  it('discards out-of-order event fetches so older responses never overwrite newer ones', async () => {
+    let resolveFirst!: (v: Awaited<ReturnType<typeof EventsSDK.getEvents>>) => void;
+    let resolveSecond!: (v: Awaited<ReturnType<typeof EventsSDK.getEvents>>) => void;
+    vi.mocked(EventsSDK.getEvents)
+      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { resolveSecond = resolve; }));
+
+    const { result } = renderHook(() => useEvents());
+    act(() => { void result.current.refetch(); });
+
+    await act(async () => {
+      resolveSecond({ success: true, data: [birthday], error: null });
+    });
+    expect(result.current.events).toEqual([birthday]);
+    expect(result.current.error).toBeNull();
+
+    await act(async () => {
+      resolveFirst({ success: false, data: null, error: new Error('stale failure') });
+    });
+    expect(result.current.events).toEqual([birthday]);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('reloads a failed events hook when another copy loads (useReloadTogether)', async () => {
+    vi.mocked(EventsSDK.getEvents)
+      .mockResolvedValueOnce({ success: false, data: null, error: new Error('offline') })
+      .mockResolvedValue({ success: true, data: [birthday], error: null });
+
+    const first = renderHook(() => useEvents());
+    await waitFor(() => expect(first.result.current.error).toBe('offline'));
+
+    const second = renderHook(() => useEvents());
+    await waitFor(() => expect(second.result.current.events).toEqual([birthday]));
+    await waitFor(() => expect(first.result.current.error).toBeNull());
+    expect(first.result.current.events).toEqual([birthday]);
+  });
 });
 
 describe('useEvents().deleteEvent', () => {

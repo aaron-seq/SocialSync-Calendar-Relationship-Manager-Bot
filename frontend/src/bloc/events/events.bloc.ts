@@ -4,6 +4,7 @@ import { EventsSDK } from '@/services/eventsSDK';
 import { logger } from '@/lib/logger';
 import { telemetry } from '@/utils/telemetry';
 import { useRealtime } from '@/hooks/useRealtime';
+import { useReloadTogether } from '@/hooks/useReloadTogether';
 import { isSupabaseConfigured } from '@/services/supabase.service';
 import type { Event, EventWithContact } from '@/types';
 
@@ -51,14 +52,18 @@ export function useEvents() {
   // Only the first load shows the loading state. Later refetches (after a
   // write or a realtime event) keep the current list, and any open form, on screen.
   const hasLoadedRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const fetchEvents = useCallback(async () => {
     // Nothing to fetch without a database. Avoids a throw-and-log storm on
     // first paint when the app is unconfigured.
     if (!isSupabaseConfigured()) {
+      requestIdRef.current += 1;
       setState({ events: [], isLoading: false, error: null });
       return;
     }
+
+    const requestId = ++requestIdRef.current;
 
     // An earlier error stays until this result is in: clearing it now would
     // show a failed load as an empty calendar for as long as the retry takes.
@@ -66,6 +71,7 @@ export function useEvents() {
 
     // SDK handles mapping and error normalization
     const result = await EventsSDK.getEvents();
+    if (requestId !== requestIdRef.current) return;
     hasLoadedRef.current = true;
 
     if (result.success) {
@@ -86,6 +92,8 @@ export function useEvents() {
       logger.error('Failed to load events', { error: result.error });
     }
   }, []);
+
+  useReloadTogether('events', state.error !== null, fetchEvents);
 
   // Subscribe to real-time changes
   useRealtime({

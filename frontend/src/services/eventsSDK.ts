@@ -1,5 +1,6 @@
 import { addYears, subMonths } from 'date-fns';
 import { getSupabaseClient } from './supabase.service';
+import { readAllPages } from './accountSDK';
 import { telemetry } from '@/utils/telemetry';
 import { expandRecurringEvents } from '@/utils/date-logic';
 import type { Event, EventWithContact } from '@/types';
@@ -20,22 +21,21 @@ export class EventsSDK {
   ): Promise<SDKResponse<EventWithContact[]>> {
     return telemetry.measure('EventsSDK.getEvents', async () => {
       try {
-        // Fetch all events to handle recurrence properly
-        // In a larger app, we'd use more complex query filtering
-        const { data, error } = await this.client
-          .from('events')
-          .select(`
-            *,
-            contacts (
-              full_name,
-              nickname,
-              avatar_url,
-              health_score,
-              default_auto_policy
-            )
-          `);
-
-        if (error) throw error;
+        // Fetch all events via keyset pagination to handle recurrence properly
+        const data = await readAllPages<Record<string, unknown> & { id: string }>('events', () =>
+          this.client
+            .from('events')
+            .select(`
+              *,
+              contacts (
+                full_name,
+                nickname,
+                avatar_url,
+                health_score,
+                default_auto_policy
+              )
+            `, { count: 'exact' })
+        );
 
         const rawEvents = data.map((row: any) => ({
           ...this.mapDatabaseToEvent(row),

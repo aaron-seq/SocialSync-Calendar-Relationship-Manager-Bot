@@ -15,8 +15,8 @@ vi.mock('@/utils/telemetry', () => ({
   telemetry: { measure: (_name: string, fn: () => unknown) => fn(), track: vi.fn(), trackError: vi.fn() },
 }));
 
-function json(data: unknown, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+function json(data: unknown, status = 200, headers?: Record<string, string>) {
+  return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 }
 
 const row = { id: 'c1', user_id: 'user-1', full_name: 'Alex Kim', intimacy_level: 5, health_score: 50 };
@@ -71,6 +71,68 @@ describe('ContactsSDK.updateContact', () => {
     respond = () => json({ code: 'PGRST116', message: 'Cannot coerce the result to a single JSON object' }, 406);
     const result = await ContactsSDK.updateContact('gone', { fullName: 'Alex' });
     expect(result.success).toBe(false);
+  });
+
+  it('guards updates with updated_at when expectedUpdatedAt is passed', async () => {
+    const expected = '2026-12-01T09:30:00.123456+00:00';
+    const result = await ContactsSDK.updateContact('c1', { nickname: 'Al' }, expected);
+    expect(result.success).toBe(true);
+    expect(requests[0].url.searchParams.get('updated_at')).toBe(`eq.${expected}`);
+  });
+
+  it('omits updated_at filter when expectedUpdatedAt is not passed', async () => {
+    const result = await ContactsSDK.updateContact('c1', { nickname: 'Al' });
+    expect(result.success).toBe(true);
+    expect(requests[0].url.searchParams.has('updated_at')).toBe(false);
+  });
+
+  it('reports a conflict when updated_at no longer matches', async () => {
+    respond = () => json({ code: 'PGRST116', message: 'Cannot coerce the result to a single JSON object' }, 406);
+    const result = await ContactsSDK.updateContact('c1', { nickname: 'Al' }, '2026-12-01T09:30:00.123456+00:00');
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/changed elsewhere|refresh/i);
+  });
+});
+
+describe('ContactsSDK.getContacts pagination', () => {
+  it('pages past a lower server cap using keyset id cursors and sorts by fullName', async () => {
+    const stored = [
+      { id: 'c1', user_id: 'user-1', full_name: 'Zoe', intimacy_level: 5, health_score: 50 },
+      { id: 'c2', user_id: 'user-1', full_name: 'Amy', intimacy_level: 5, health_score: 50 },
+      { id: 'c3', user_id: 'user-1', full_name: 'Mia', intimacy_level: 5, health_score: 50 },
+    ];
+    let rows = [...stored];
+    const requested: URL[] = [];
+    const prefers: (string | null)[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      requested.push(url);
+      prefers.push(new Headers(init?.headers).get('prefer'));
+      const gt = url.searchParams.get('id')?.replace(/^gt\./, '');
+      const remaining = gt ? rows.filter(r => r.id > gt) : rows;
+      const page = remaining.slice(0, 2);
+      // Remove an already-read row after page 1 to verify keyset cursor skips nothing.
+      if (requested.length === 1) rows = [...rows.slice(1), { id: 'c4', user_id: 'user-1', full_name: 'Ben', intimacy_level: 5, health_score: 50 }];
+      return json(page, 200, { 'Content-Range': `*/${remaining.length}` });
+    }));
+
+    const result = await ContactsSDK.getContacts();
+
+    expect(result.success).toBe(true);
+    expect(result.data?.map(c => c.fullName)).toEqual(['Amy', 'Ben', 'Mia', 'Zoe']);
+    expect(requested.map(u => u.searchParams.get('id'))).toEqual([null, 'gt.c2']);
+    for (const url of requested) {
+      expect(url.searchParams.get('order')).toBe('id.asc');
+      expect(url.searchParams.get('limit')).toBe('1000');
+    }
+    for (const prefer of prefers) expect(prefer).toContain('count=exact');
+  });
+
+  it('fails when the server omits content-range', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json([row])));
+    const result = await ContactsSDK.getContacts();
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toMatch(/count/i);
   });
 });
 

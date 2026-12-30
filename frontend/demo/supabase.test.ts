@@ -72,7 +72,9 @@ it('takes a new draft from a template through review, sent and undo', async () =
   expect(draft.status).toBe('WAITING_FOR_REVIEW');
 
   const { updatedAt } = ok(await sdk.MessagesSDK.updateDraft(draft.id, 'Hello from the demo'));
-  ok(await sdk.MessagesSDK.approveDraft(draft.id, updatedAt));
+  const approved = ok(await sdk.MessagesSDK.approveDraft(draft.id, updatedAt));
+  expect((await sdk.MessagesSDK.rejectDraft(draft.id, '2000-01-01T00:00:00.000Z')).success).toBe(false);
+  expect(approved.updatedAt).toBeTruthy();
   ok(await sdk.MessagesSDK.markSent(draft.id));
   expect(ok(await sdk.InteractionsSDK.list(contact.id))[0].interactionType).toBe('MESSAGE_SENT');
   ok(await sdk.MessagesSDK.undoMarkSent(draft.id));
@@ -81,7 +83,8 @@ it('takes a new draft from a template through review, sent and undo', async () =
 
 it('adds, changes and removes a contact with an event and a log', async () => {
   const contact = ok(await sdk.ContactsSDK.createContact({ fullName: "Ana O'Neil, Jr.", intimacyLevel: 5, tags: ['a, b'] }));
-  expect(ok(await sdk.ContactsSDK.updateContact(contact.id, { nickname: 'Ana' })).tags).toEqual(['a, b']);
+  expect((await sdk.ContactsSDK.updateContact(contact.id, { nickname: 'Stale' }, '2000-01-01T00:00:00.000Z')).success).toBe(false);
+  expect(ok(await sdk.ContactsSDK.updateContact(contact.id, { nickname: 'Ana' }, contact.updatedAt)).tags).toEqual(['a, b']);
 
   const event = ok(await sdk.EventsSDK.createEvent({ contactId: contact.id, eventType: 'CUSTOM', eventName: 'Launch', eventDate: '2030-01-02' }));
   ok(await sdk.EventsSDK.deleteEvent(event.id));

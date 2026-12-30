@@ -97,12 +97,15 @@ export function useInteractions(
     contactIdRef.current = contactId;
   }, [contactId]);
 
+  const requestIdRef = useRef(0);
+
   const fetchLogs = useCallback(async (id: string) => {
+    const requestId = ++requestIdRef.current;
     // The last error, with its Retry button, stays until the new result is in.
     setState(prev => ({ ...prev, isLoading: true }));
     const result = await InteractionsSDK.list(id, TIMELINE_LIMIT);
-    // Ignore a response for a contact that is no longer selected.
-    if (contactIdRef.current !== id) return;
+    // Ignore a response for a contact that is no longer selected or superseded by a newer fetch.
+    if (contactIdRef.current !== id || requestId !== requestIdRef.current) return;
     if (result.success) {
       setState({ contactId: id, logs: result.data, isLoading: false, error: null });
     } else {
@@ -115,6 +118,7 @@ export function useInteractions(
     if (contactId) {
       fetchLogs(contactId);
     } else {
+      requestIdRef.current += 1;
       setState({ contactId: null, logs: [], isLoading: false, error: null });
     }
   }, [contactId, fetchLogs]);
