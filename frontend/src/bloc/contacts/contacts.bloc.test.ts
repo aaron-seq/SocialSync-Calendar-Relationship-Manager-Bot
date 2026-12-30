@@ -5,7 +5,7 @@ import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { ContactsSDK } from '@/services/contactsSDK';
 import type { Contact } from '@/types';
 
-vi.mock('@/services/contactsSDK', () => ({ ContactsSDK: { getContacts: vi.fn(), deleteContact: vi.fn() } }));
+vi.mock('@/services/contactsSDK', () => ({ ContactsSDK: { getContacts: vi.fn(), updateContact: vi.fn(), deleteContact: vi.fn() } }));
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 
 const person = (fullName: string, daysAgo: number | null): Contact => ({
@@ -100,4 +100,61 @@ it('keeps the contact and rejects when the delete fails', async () => {
   await waitFor(() => expect(result.current.contacts).toHaveLength(1));
   await act(async () => { await expect(result.current.deleteContact('Ann')).rejects.toThrow('denied'); });
   expect(result.current.contacts).toHaveLength(1);
+});
+
+it('discards out-of-order contact fetches so older responses never overwrite newer ones', async () => {
+  let resolveFirst!: (v: Awaited<ReturnType<typeof ContactsSDK.getContacts>>) => void;
+  let resolveSecond!: (v: Awaited<ReturnType<typeof ContactsSDK.getContacts>>) => void;
+  vi.mocked(ContactsSDK.getContacts)
+    .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { resolveSecond = resolve; }));
+
+  const { result } = renderHook(() => useContacts());
+  act(() => { void result.current.refetch(); });
+
+  await act(async () => {
+    resolveSecond({ success: true, data: [person('Newer', 1)], error: null });
+  });
+  expect(result.current.contacts.map(c => c.fullName)).toEqual(['Newer']);
+  expect(result.current.error).toBeNull();
+
+  await act(async () => {
+    resolveFirst({ success: false, data: null, error: new Error('stale failure') });
+  });
+  expect(result.current.contacts.map(c => c.fullName)).toEqual(['Newer']);
+  expect(result.current.error).toBeNull();
+});
+
+it('passes the loaded updatedAt to updateContact and keeps the returned version for the next edit', async () => {
+  const initial = { ...person('Ann', 1), updatedAt: '2026-12-01T09:00:00.000001+00:00' };
+  const saved = { ...initial, nickname: 'Annie', updatedAt: '2026-12-01T09:01:00.000002+00:00' };
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValueOnce({ success: true, data: [initial], error: null });
+  vi.mocked(ContactsSDK.getContacts).mockReturnValue(new Promise(() => {}));
+  vi.mocked(ContactsSDK.updateContact)
+    .mockResolvedValueOnce({ success: true, data: saved, error: null })
+    .mockResolvedValueOnce({ success: true, data: { ...saved, nickname: 'A' }, error: null });
+
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.contacts).toHaveLength(1));
+
+  await act(async () => { await result.current.updateContact('Ann', { nickname: 'Annie' }); });
+  expect(ContactsSDK.updateContact).toHaveBeenNthCalledWith(1, 'Ann', { nickname: 'Annie' }, initial.updatedAt);
+
+  await act(async () => { await result.current.updateContact('Ann', { nickname: 'A' }); });
+  expect(ContactsSDK.updateContact).toHaveBeenNthCalledWith(2, 'Ann', { nickname: 'A' }, saved.updatedAt);
+});
+
+it('refreshes contacts when updateContact fails with a conflict', async () => {
+  const initial = { ...person('Ann', 1), updatedAt: '2026-12-01T09:00:00.000001+00:00' };
+  vi.mocked(ContactsSDK.getContacts).mockResolvedValue({ success: true, data: [initial], error: null });
+  vi.mocked(ContactsSDK.updateContact).mockResolvedValue({
+    success: false, data: null, error: new Error('This contact changed elsewhere. Refresh the list.'),
+  });
+
+  const { result } = renderHook(() => useContacts());
+  await waitFor(() => expect(result.current.contacts).toHaveLength(1));
+  await act(async () => {
+    await expect(result.current.updateContact('Ann', { nickname: 'Annie' })).rejects.toThrow(/changed elsewhere/);
+  });
+  expect(ContactsSDK.getContacts).toHaveBeenCalledTimes(2);
 });

@@ -36,8 +36,9 @@ it('reviews, edits twice, reapproves, and cancels through /review and the real B
       Object.assign(row, change, { updated_at: `2026-12-01T09:30:00.00000${patches.length + 1}+00:00` });
       return new Response(JSON.stringify([{ id: row.id, updated_at: row.updated_at }]), { headers: { 'Content-Type': 'application/json' } });
     }
-    return new Response(JSON.stringify(row.status === 'CANCELLED' ? [] : [row]), {
-      headers: { 'Content-Type': 'application/json' },
+    const rows = row.status === 'CANCELLED' ? [] : [row];
+    return new Response(JSON.stringify(rows), {
+      headers: { 'Content-Type': 'application/json', 'Content-Range': `*/${rows.length}` },
     });
   }));
 
@@ -78,8 +79,9 @@ it('marks an approved draft as sent and undoes it through /review and the real B
       row.status = path.endsWith('/rpc/mark_draft_sent') ? 'SENT' : 'APPROVED_WAITING';
       return new Response(JSON.stringify(row.id), { headers: { 'Content-Type': 'application/json' } });
     }
-    return new Response(JSON.stringify(row.status === 'SENT' ? [] : [row]), {
-      headers: { 'Content-Type': 'application/json' },
+    const rows = row.status === 'SENT' ? [] : [row];
+    return new Response(JSON.stringify(rows), {
+      headers: { 'Content-Type': 'application/json', 'Content-Range': `*/${rows.length}` },
     });
   }));
 

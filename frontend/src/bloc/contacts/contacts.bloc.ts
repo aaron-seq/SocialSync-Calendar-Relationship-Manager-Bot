@@ -93,18 +93,28 @@ export function useContacts() {
   // ones (a retry, after a write, a realtime event) keep what is on screen: the
   // list, or the error and any open form.
   const hasLoadedRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const contactsRef = useRef<Contact[]>([]);
+
+  useEffect(() => {
+    contactsRef.current = state.contacts;
+  }, [state.contacts]);
 
   const fetchContacts = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
     
     // Use SDK
     const result = await ContactsSDK.getContacts();
+    if (requestId !== requestIdRef.current) return;
     hasLoadedRef.current = true;
 
     if (result.success) {
+      const sorted = sortByUrgency(result.data);
+      contactsRef.current = sorted;
       setState({
         // Most overdue first, from the recomputed last-contact data (B9).
-        contacts: sortByUrgency(result.data),
+        contacts: sorted,
         isLoading: false,
         error: null,
       });
@@ -154,9 +164,18 @@ export function useContacts() {
     }
   }, [fetchContacts]);
 
-  const updateContact = useCallback(async (id: string, updates: Partial<Contact>) => {
-    const result = await ContactsSDK.updateContact(id, updates);
-    if (!result.success) throw result.error;
+  const updateContact = useCallback(async (id: string, updates: Partial<Contact>, expectedUpdatedAt?: string) => {
+    const version = expectedUpdatedAt ?? contactsRef.current.find(c => c.id === id)?.updatedAt;
+    const result = await ContactsSDK.updateContact(id, updates, version || undefined);
+    if (!result.success) {
+      fetchContacts();
+      throw result.error;
+    }
+    contactsRef.current = contactsRef.current.map(c => c.id === id ? result.data : c);
+    setState(prev => ({
+      ...prev,
+      contacts: prev.contacts.map(c => c.id === id ? result.data : c),
+    }));
     fetchContacts();
     return result.data;
   }, [fetchContacts]);

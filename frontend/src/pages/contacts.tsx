@@ -118,7 +118,7 @@ export function Contacts() {
     // Rethrow on failure so the form stays open with the user's input.
     try {
       if (editingContact) {
-        await updateContact(editingContact.id, contactData);
+        await updateContact(editingContact.id, contactData, editingContact.updatedAt);
         addToast({ type: 'success', message: 'Contact updated successfully' });
         // Update selected contact if it was edited
         if (selectedContact?.id === editingContact.id) {

@@ -44,15 +44,24 @@ export function useMessages() {
   // As in the contacts bloc: after the first load a refetch keeps the page on screen
   // (with its Undo toast), even when the queue is empty.
   const hasLoadedRef = useRef(false);
+  const requestIdRef = useRef(0);
+  const draftsRef = useRef<DraftWithContext[]>([]);
+
+  useEffect(() => {
+    draftsRef.current = state.drafts;
+  }, [state.drafts]);
 
   const fetchDrafts = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     // The last error stays until the new result is in.
     setState(prev => ({ ...prev, isLoading: !hasLoadedRef.current }));
     
     const result = await MessagesSDK.getPendingDrafts();
+    if (requestId !== requestIdRef.current) return;
     hasLoadedRef.current = true;
 
     if (result.success) {
+      draftsRef.current = result.data;
       setState({
         drafts: result.data,
         isLoading: false,
@@ -96,11 +105,15 @@ export function useMessages() {
   const approveDraft = useCallback(async ({ id, updatedAt }: Pick<DraftWithContext, 'id' | 'updatedAt'>) => {
     const result = await MessagesSDK.approveDraft(id, updatedAt);
     if (result.success) {
-      // Optimistic update
+      // Invalidate any earlier fetchDrafts so it cannot revert the fresh status/updatedAt.
+      requestIdRef.current += 1;
+      draftsRef.current = draftsRef.current.map(d =>
+        d.id === id ? { ...d, status: 'APPROVED_WAITING', updatedAt: result.data.updatedAt } : d
+      );
       setState(prev => ({
         ...prev,
         drafts: prev.drafts.map(d => 
-          d.id === id ? { ...d, status: 'APPROVED_WAITING' } : d
+          d.id === id ? { ...d, status: 'APPROVED_WAITING', updatedAt: result.data.updatedAt } : d
         )
       }));
       return true;
@@ -111,10 +124,18 @@ export function useMessages() {
     }
   }, [fetchDrafts]);
 
-  const updateDraft = useCallback(async (id: string, content: string) => {
+  const updateDraft = useCallback(async (id: string, content: string, expectedUpdatedAt?: string) => {
     const trimmedContent = content.trim();
-    const result = await MessagesSDK.updateDraft(id, trimmedContent);
+    const version = expectedUpdatedAt ?? draftsRef.current.find(d => d.id === id)?.updatedAt;
+    const result = await MessagesSDK.updateDraft(id, trimmedContent, version || undefined);
     if (result.success) {
+      requestIdRef.current += 1;
+      draftsRef.current = draftsRef.current.map(d =>
+        d.id === id ? {
+          ...d, generatedContent: trimmedContent, editedContent: trimmedContent,
+          userEdited: true, status: 'WAITING_FOR_REVIEW', updatedAt: result.data.updatedAt,
+        } : d
+      );
       setState(prev => ({
         ...prev,
         drafts: prev.drafts.map(d => 
@@ -131,9 +152,12 @@ export function useMessages() {
     }
   }, [fetchDrafts]);
 
-  const rejectDraft = useCallback(async (id: string) => {
-    const result = await MessagesSDK.rejectDraft(id);
+  const rejectDraft = useCallback(async (id: string, expectedUpdatedAt?: string) => {
+    const version = expectedUpdatedAt ?? draftsRef.current.find(d => d.id === id)?.updatedAt;
+    const result = await MessagesSDK.rejectDraft(id, version || undefined);
     if (result.success) {
+      requestIdRef.current += 1;
+      draftsRef.current = draftsRef.current.filter(d => d.id !== id);
       setState(prev => ({
         ...prev,
         drafts: prev.drafts.filter(d => d.id !== id)
@@ -149,6 +173,8 @@ export function useMessages() {
   const markSent = useCallback(async (id: string) => {
     const result = await MessagesSDK.markSent(id);
     if (result.success) {
+      requestIdRef.current += 1;
+      draftsRef.current = draftsRef.current.filter(d => d.id !== id);
       setState(prev => ({
         ...prev,
         drafts: prev.drafts.filter(d => d.id !== id)

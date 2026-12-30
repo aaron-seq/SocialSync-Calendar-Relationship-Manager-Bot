@@ -31,7 +31,10 @@ it('saves blanked fields as null and never writes the calculated health score ba
       row = { ...row, ...patches[patches.length - 1] };
       return new Response(JSON.stringify(row), { headers: { 'Content-Type': 'application/json' } });
     }
-    return new Response(JSON.stringify(isContacts ? [row] : []), { headers: { 'Content-Type': 'application/json' } });
+    const rows = isContacts ? [row] : [];
+    return new Response(JSON.stringify(rows), {
+      headers: { 'Content-Type': 'application/json', 'Content-Range': `*/${rows.length}` },
+    });
   }));
 
   render(<MemoryRouter><Contacts /></MemoryRouter>);

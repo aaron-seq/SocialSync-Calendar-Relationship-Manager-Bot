@@ -1,4 +1,5 @@
 import { getSupabaseClient } from './supabase.service';
+import { readAllPages } from './accountSDK';
 import { telemetry } from '@/utils/telemetry';
 import type { Draft, DraftWithContext, Event } from '@/types';
 import { ContactsSDK, type SDKResponse } from './contactsSDK';
@@ -108,28 +109,27 @@ export class MessagesSDK {
   static async getPendingDrafts(): Promise<SDKResponse<DraftWithContext[]>> {
     return telemetry.measure('MessagesSDK.getPendingDrafts', async () => {
       try {
-        const { data, error } = await this.client
-          .from('message_queue')
-          .select(`
-            *,
-            contacts (
-              full_name,
-              avatar_url,
-              health_score,
-              last_interaction_date,
-              intimacy_level
-            ),
-            events (
-              event_type,
-              event_name
-            )
-          `)
-          .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
-          .order('scheduled_send_time', { ascending: true });
+        const data = await readAllPages<Record<string, unknown> & { id: string }>('message_queue', () =>
+          this.client
+            .from('message_queue')
+            .select(`
+              *,
+              contacts (
+                full_name,
+                avatar_url,
+                health_score,
+                last_interaction_date,
+                intimacy_level
+              ),
+              events (
+                event_type,
+                event_name
+              )
+            `, { count: 'exact' })
+            .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
+        );
 
-        if (error) throw error;
-
-        const drafts = data.map((row: any) => ({
+        const drafts: DraftWithContext[] = data.map((row: any) => ({
           ...this.mapDatabaseToDraft(row),
           contactName: row.contacts.full_name,
           contactAvatar: row.contacts.avatar_url,
@@ -140,6 +140,15 @@ export class MessagesSDK {
           aiRationale: row.ai_rationale,
           generatedGifUrl: row.generated_gif_url
         }));
+
+        // Keyset pagination orders by id; restore scheduled_send_time ASC (nulls last).
+        drafts.sort((a, b) => {
+          if (!a.scheduledSendTime && !b.scheduledSendTime) return 0;
+          if (!a.scheduledSendTime) return 1;
+          if (!b.scheduledSendTime) return -1;
+          const diff = Date.parse(a.scheduledSendTime) - Date.parse(b.scheduledSendTime);
+          return Number.isNaN(diff) ? a.scheduledSendTime.localeCompare(b.scheduledSendTime) : diff;
+        });
 
         return { success: true, data: drafts, error: null };
       } catch (err) {
@@ -152,9 +161,10 @@ export class MessagesSDK {
   /**
    * Approve a draft for sending. `updatedAt` is the version the user was
    * shown, passed back exactly as loaded: if the draft changed since then (an
-   * edit in another tab), nothing is approved.
+   * edit in another tab), nothing is approved. Returns the new version so an
+   * immediate edit or cancel without refetching stays concurrency-checked.
    */
-  static async approveDraft(draftId: string, updatedAt: string): Promise<SDKResponse<void>> {
+  static async approveDraft(draftId: string, updatedAt: string): Promise<SDKResponse<{ updatedAt: string }>> {
     return telemetry.measure('MessagesSDK.approveDraft', async () => {
       try {
         const { data, error } = await this.client
@@ -163,28 +173,34 @@ export class MessagesSDK {
           .eq('id', draftId)
           .eq('status', 'WAITING_FOR_REVIEW')
           .eq('updated_at', updatedAt)
-          .select('id');
+          .select('id, updated_at');
 
         if (error) throw error;
         if (data?.length !== 1) throw new Error('Draft is unavailable or no longer awaiting review. Refresh the queue.');
         
         telemetry.track('message.approved', { draftId });
-        return { success: true, data: undefined, error: null };
+        return { success: true, data: { updatedAt: data[0].updated_at }, error: null };
       } catch (err) {
+        telemetry.trackError(err as Error, 'MessagesSDK.approveDraft');
         return { success: false, data: null, error: err as Error };
       }
     });
   }
 
   /**
-   * Update draft content (user edit). Returns the new version for approveDraft.
+   * Update draft content (user edit). Pass `expectedUpdatedAt` to reject stale
+   * edits; returns the new version for follow-up actions.
    */
-  static async updateDraft(draftId: string, content: string): Promise<SDKResponse<{ updatedAt: string }>> {
+  static async updateDraft(
+    draftId: string,
+    content: string,
+    expectedUpdatedAt?: string
+  ): Promise<SDKResponse<{ updatedAt: string }>> {
     return telemetry.measure('MessagesSDK.updateDraft', async () => {
       try {
         const trimmedContent = content.trim();
         if (!trimmedContent) throw new Error('Draft content cannot be empty');
-        const { data, error } = await this.client
+        let query = this.client
           .from('message_queue')
           .update({ 
             generated_content: trimmedContent,
@@ -193,37 +209,58 @@ export class MessagesSDK {
             status: 'WAITING_FOR_REVIEW',
           })
           .eq('id', draftId)
-          .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
-          .select('id, updated_at');
+          .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING']);
+        if (expectedUpdatedAt !== undefined) {
+          query = query.eq('updated_at', expectedUpdatedAt);
+        }
+        const { data, error } = await query.select('id, updated_at');
 
         if (error) throw error;
-        if (data?.length !== 1) throw new Error('Draft is unavailable or no longer editable. Refresh the queue.');
+        if (data?.length !== 1) {
+          throw new Error(
+            expectedUpdatedAt !== undefined
+              ? 'Draft changed elsewhere or is no longer editable. Refresh the queue.'
+              : 'Draft is unavailable or no longer editable. Refresh the queue.'
+          );
+        }
         return { success: true, data: { updatedAt: data[0].updated_at }, error: null };
       } catch (err) {
+        telemetry.trackError(err as Error, 'MessagesSDK.updateDraft');
         return { success: false, data: null, error: err as Error };
       }
     });
   }
   
   /**
-   * Reject/Cancel a draft.
+   * Reject/Cancel a draft. Pass `expectedUpdatedAt` to reject stale cancels
+   * when the draft changed in another tab.
    */
-  static async rejectDraft(draftId: string): Promise<SDKResponse<void>> {
+  static async rejectDraft(draftId: string, expectedUpdatedAt?: string): Promise<SDKResponse<void>> {
     return telemetry.measure('MessagesSDK.rejectDraft', async () => {
       try {
-        const { data, error } = await this.client
+        let query = this.client
           .from('message_queue')
           .update({ status: 'CANCELLED' })
           .eq('id', draftId)
-          .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING'])
-          .select('id');
+          .in('status', ['WAITING_FOR_REVIEW', 'APPROVED_WAITING']);
+        if (expectedUpdatedAt !== undefined) {
+          query = query.eq('updated_at', expectedUpdatedAt);
+        }
+        const { data, error } = await query.select('id');
 
         if (error) throw error;
-        if (data?.length !== 1) throw new Error('Draft is unavailable or no longer cancellable. Refresh the queue.');
+        if (data?.length !== 1) {
+          throw new Error(
+            expectedUpdatedAt !== undefined
+              ? 'Draft changed elsewhere or is no longer cancellable. Refresh the queue.'
+              : 'Draft is unavailable or no longer cancellable. Refresh the queue.'
+          );
+        }
         
         telemetry.track('message.rejected', { draftId });
         return { success: true, data: undefined, error: null };
       } catch (err) {
+        telemetry.trackError(err as Error, 'MessagesSDK.rejectDraft');
         return { success: false, data: null, error: err as Error };
       }
     });

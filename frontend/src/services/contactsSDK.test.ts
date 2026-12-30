@@ -13,6 +13,8 @@ const createAwaitableMock = (implementation: any = {}) => {
     select: vi.fn(() => chainable),
     order: vi.fn(() => chainable),
     eq: vi.fn(() => chainable),
+    gt: vi.fn(() => chainable),
+    limit: vi.fn(() => chainable),
     range: vi.fn(() => chainable),
     single: vi.fn(() => Promise.resolve({ data: {}, error: null })),
     insert: vi.fn(() => chainable),
@@ -67,7 +69,7 @@ describe('ContactsSDK', () => {
 
       // Setup mock return
       // We need to override the 'then' behavior for this specific test
-      mockQueryChain.then = vi.fn((resolve: any) => resolve({ data: mockData, error: null })) as any;
+      mockQueryChain.then = vi.fn((resolve: any) => resolve({ data: mockData, error: null, count: mockData.length })) as any;
 
       const result = await ContactsSDK.getContacts();
 
@@ -76,8 +78,9 @@ describe('ContactsSDK', () => {
       expect(result.data![0].fullName).toBe('John Doe');
       expect(result.data![0].healthScore).toBeDefined();
       expect(mockFrom).toHaveBeenCalledWith('contacts');
-      // Stable name order from the database; urgency sorting happens in the bloc.
-      expect(mockQueryChain.order).toHaveBeenCalledWith('full_name', { ascending: true });
+      // Keyset pagination orders by id and requests an exact count; name sorting runs in memory.
+      expect(mockQueryChain.select).toHaveBeenCalledWith('*', { count: 'exact' });
+      expect(mockQueryChain.order).toHaveBeenCalledWith('id', { ascending: true });
       expect(mockQueryChain.order).not.toHaveBeenCalledWith('health_score', expect.anything());
     });
 

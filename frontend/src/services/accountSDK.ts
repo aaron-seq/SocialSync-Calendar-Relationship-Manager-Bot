@@ -51,6 +51,60 @@ export const EXPORT_ID_CHUNK_SIZE = 100;
  */
 export const EXPORT_PAGE_SIZE = 1000;
 
+export interface PageResult<T> {
+  data: T[] | null;
+  error: { message: string } | null;
+  count: number | null;
+}
+
+export interface KeysetQuery<T> {
+  gt(column: 'id', value: string): KeysetQuery<T>;
+  order(column: 'id', options: { ascending: true }): KeysetQuery<T>;
+  limit(count: number): PromiseLike<PageResult<T>>;
+}
+
+/**
+ * Read every row returned by `buildQuery`, page by page. Each page starts
+ * after the last id read rather than at an offset, so rows added or removed
+ * meanwhile can't shift the others and make a page skip or repeat one.
+ */
+export async function readAllPages<T extends { id: string }>(
+  table: string,
+  buildQuery: () => KeysetQuery<T>,
+  pageSize = EXPORT_PAGE_SIZE,
+): Promise<T[]> {
+  const rows: T[] = [];
+  let lastId: string | null = null;
+
+  for (;;) {
+    const query: KeysetQuery<T> = buildQuery();
+    const remaining: KeysetQuery<T> = lastId === null ? query : query.gt('id', lastId);
+    const { data, error, count }: PageResult<T> = await remaining
+      .order('id', { ascending: true })
+      .limit(pageSize);
+
+    if (error) throw new Error(`Could not read ${table}: ${error.message}`);
+    if (!data) throw new Error(`Could not read ${table}: the server returned no data`);
+    // count: 'exact' is always requested, so a missing count means the
+    // truncation check below can't be trusted.
+    if (count == null) throw new Error(`Could not read ${table}: the server did not report a row count`);
+
+    // The count covers this page and everything after it. A page shorter
+    // than that is normal: the server's max-rows may be below the page size.
+    const total = rows.length + count;
+    rows.push(...data);
+    if (data.length >= count) return rows;
+    if (data.length === 0) {
+      throw new Error(`Could not read all of ${table}: got ${rows.length} of ${total} rows`);
+    }
+    const nextId: unknown = data[data.length - 1].id;
+    if (typeof nextId !== 'string' || !nextId || (lastId !== null && nextId <= lastId)) {
+      throw new Error(`Could not read all of ${table}: pagination cursor did not advance`);
+    }
+    lastId = nextId;
+  }
+}
+
 export class AccountSDK {
   private static get client() {
     return getSupabaseClient();
@@ -152,32 +206,9 @@ export class AccountSDK {
    * can't shift the others and make a page skip or repeat one.
    */
   private static async readAll(table: string, filter: Filter): Promise<Row[]> {
-    const rows: Row[] = [];
-    let lastId: string | null = null;
-
-    for (;;) {
+    return readAllPages<Row & { id: string }>(table, () => {
       const query = this.client.from(table).select('*', { count: 'exact' });
-      const filtered = 'eq' in filter ? query.eq(filter.column, filter.eq) : query.in(filter.column, filter.in);
-      const remaining = lastId === null ? filtered : filtered.gt('id', lastId);
-      const { data, error, count } = await remaining
-        .order('id', { ascending: true })
-        .limit(EXPORT_PAGE_SIZE);
-
-      if (error) throw new Error(`Could not read ${table}: ${error.message}`);
-      if (!data) throw new Error(`Could not read ${table}: the server returned no data`);
-      // count: 'exact' is always requested, so a missing count means the
-      // truncation check below can't be trusted.
-      if (count == null) throw new Error(`Could not read ${table}: the server did not report a row count`);
-
-      // The count covers this page and everything after it. A page shorter
-      // than that is normal: the server's max-rows may be below the page size.
-      const total = rows.length + count;
-      rows.push(...(data as Row[]));
-      if (data.length >= count) return rows;
-      if (data.length === 0) {
-        throw new Error(`Could not read all of ${table}: got ${rows.length} of ${total} rows`);
-      }
-      lastId = (data[data.length - 1] as Row).id as string;
-    }
+      return 'eq' in filter ? query.eq(filter.column, filter.eq) : query.in(filter.column, filter.in);
+    });
   }
 }
