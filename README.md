@@ -16,7 +16,7 @@
 
 ## Try the demo
 
-You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22.13 or later (see `engines` in [`frontend/package.json`](frontend/package.json)). You don't need an account or an API key.
+You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 20.19+, 22.13+, or 24+ (CI runs Node 22; see `engines` in [`frontend/package.json`](frontend/package.json)). You don't need an account or an API key.
 
 ```sh
 git clone https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot.git socialsync
@@ -101,15 +101,18 @@ The demo is enough to work on most of the app, so you can start without a Supaba
 
 ## Compared with similar projects
 
-Taken from each project's README on 23 December 2026. All four are open source and can be self-hosted.
+Checked from each project's README and GitHub metadata on 28 December 2026. All four open-source options can be self-hosted.
 
 | | SocialSync | [Meerkat CRM](https://github.com/meerkatcrm/meerkat-crm) | [Monica](https://github.com/monicahq/monica) | [PingCRM](https://github.com/sneg55/pingcrm) |
 | --- | --- | --- | --- | --- |
 | Choose it for | A short list of who to contact, with drafts to review | An address book synced with your phone | A detailed record of the people in your life | Networking across email and chat apps |
-| Message drafts | Yes, never sent for you | Not mentioned | No built-in AI | Yes, never sent for you |
-| Reminders when the app is closed | No, [planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/34) | Email | Email and other channels | Not mentioned |
-| Bringing contacts in | By hand, [import planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/32) | CSV, vCard, CardDAV, Monica | JSON API | Gmail, Telegram, X, WhatsApp, LinkedIn |
+| Try it | Local `npm run demo` (no account) | Hosted demo (resets) or Docker | Self-host or hosted tier | Docker self-host |
+| Message drafts | Yes, never sent for you | No native AI (opt-in MCP) | No built-in AI | Yes (Claude), never sent for you |
+| Reminders when the app is closed | No, [planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/34) | Email and `.ics` feeds | Email and CalDAV | Background worker |
+| Bringing contacts in | By hand, [import planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/32) | CSV, vCard, CardDAV, Monica | vCard, CardDAV, API | Gmail, Telegram, X, WhatsApp, LinkedIn |
 | License | MIT | MIT | AGPL-3.0 | AGPL-3.0 |
+
+<sub>Not affiliated with `inertiajs/pingcrm` (Inertia.js demo app). Details and sources in [landscape research](docs/product/GAP-AUDIT.md).</sub>
 
 ## Troubleshooting
 

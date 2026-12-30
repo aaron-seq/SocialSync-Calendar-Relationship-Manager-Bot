@@ -17,7 +17,7 @@ npm run test:coverage # vitest run --coverage
 npm run build         # tsc && vite build
 ```
 
-CI runs `lint`, `typecheck`, `test:coverage`, `build`, and the Postgres RLS smoke test (`database/tests/rls-smoke.sh`).
+CI runs `lint`, `typecheck`, `test:coverage`, date/reminder checks in three time zones (`UTC`, `Asia/Kolkata`, `America/Los_Angeles`), `build`, and the Postgres RLS smoke test (`database/tests/rls-smoke.sh`).
 
 ## Architecture
 
