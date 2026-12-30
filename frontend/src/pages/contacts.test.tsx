@@ -227,12 +227,29 @@ describe('Contacts page: search, tags and filters', () => {
   });
 });
 
+it('returns to the same actions button after editing from a menu', async () => {
+  renderPage();
+  const trigger = screen.getByRole('button', { name: 'More actions for Alex Kim' });
+  fireEvent.click(trigger);
+  const edit = screen.getByRole('button', { name: 'Edit' });
+  edit.focus();
+  fireEvent.click(edit);
+  const close = screen.getByRole('button', { name: 'Close modal' });
+  expect(close).toHaveFocus();
+  fireEvent.click(close);
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
 describe('Contacts page: deleting a contact', () => {
   const askToDelete = () => {
-    renderPage();
+    const page = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Sam Lee' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const item = screen.getByRole('button', { name: 'Delete' });
+    item.focus();
+    fireEvent.click(item);
+    return page;
   };
+  const escape = () => fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
   const confirm = () => within(screen.getByRole('dialog')).getByRole('button', { name: /^Delet/ });
 
   it('asks first, names the contact and what goes with it, and focuses Cancel', () => {
@@ -243,6 +260,18 @@ describe('Contacts page: deleting a contact', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
   });
 
+  it('wraps Tab and Shift+Tab between the last and first controls', () => {
+    askToDelete();
+    const close = screen.getByRole('button', { name: 'Close modal' });
+    const last = confirm();
+    last.focus();
+    expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(false);
+    expect(close).toHaveFocus();
+    expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(last).toHaveFocus();
+    expect(fireEvent.keyDown(last, { key: 'Tab', shiftKey: true })).toBe(true);
+  });
+
   it('deletes once confirmed, and a second click while deleting does nothing', async () => {
     let finish!: () => void;
     deleteContact.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
@@ -250,8 +279,12 @@ describe('Contacts page: deleting a contact', () => {
     fireEvent.click(confirm());
     expect(deleteContact).toHaveBeenCalledWith('c2');
     expect(confirm()).toBeDisabled();
+    const close = screen.getByRole('button', { name: 'Close modal' });
+    close.focus();
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(false);
+    expect(close).toHaveFocus();
     fireEvent.click(confirm());
-    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(escape()).toBe(false);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     finish();
@@ -260,11 +293,13 @@ describe('Contacts page: deleting a contact', () => {
     expect(deleteContact).toHaveBeenCalledOnce();
   });
 
-  it('takes no more clicks once it is closing', async () => {
+  it('blocks pointer and keyboard actions while closing', async () => {
     askToDelete();
     const dialog = screen.getByRole('dialog');
+    const button = confirm();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(dialog).toHaveStyle({ pointerEvents: 'none' }));
+    expect(button.closest('[inert]')).not.toBeNull();
   });
 
   it('closes the details of a contact that is no longer in the list', () => {
@@ -293,13 +328,24 @@ describe('Contacts page: deleting a contact', () => {
 
   it.each([
     ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
-    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+    ['Escape', escape],
   ])('%s closes the dialog and deletes nothing', async (_label, close) => {
     askToDelete();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     close();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(deleteContact).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'More actions for Sam Lee' })).toHaveFocus();
+  });
+
+  it('returns to Add Contact when the deleted row is gone', async () => {
+    const { rerender } = askToDelete();
+    fireEvent.click(confirm());
+    vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [base] });
+    rerender(<MemoryRouter initialEntries={['/contacts']}><Contacts /></MemoryRouter>);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Add Contact' })).toHaveFocus();
   });
 });
 

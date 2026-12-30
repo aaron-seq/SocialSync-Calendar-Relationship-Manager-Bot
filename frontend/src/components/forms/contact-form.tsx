@@ -30,6 +30,7 @@ interface ContactFormProps {
   
   /** Callback to close the modal */
   onClose: () => void;
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>;
   
   /**
    * Saves the form data. The form waits for it, closes when it resolves, and
@@ -71,7 +72,9 @@ const CHANNELS: { value: Channel; label: string }[] = [
   { value: 'SMS', label: 'SMS' },
 ];
 
-export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggestions = [] }: ContactFormProps) {
+export function ContactForm({
+  isOpen, onClose, onSubmit, editContact, tagSuggestions = [], fallbackFocusRef,
+}: ContactFormProps) {
   const isEditing = Boolean(editContact);
   // With a last-contact date the score is recalculated on every read, so a
   // value set here would be ignored.
@@ -201,6 +204,7 @@ export function ContactForm({ isOpen, onClose, onSubmit, editContact, tagSuggest
   return (
     <Modal
       isOpen={isOpen}
+      fallbackFocusRef={fallbackFocusRef}
       // Closing mid-save would let a late result close or mislabel a reopened form.
       onClose={isSubmitting ? () => {} : onClose}
       title={isEditing ? 'Edit Contact' : 'Add New Contact'}

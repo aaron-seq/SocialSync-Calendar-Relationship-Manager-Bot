@@ -59,19 +59,25 @@ describe('ContactForm submit', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the form open with the input intact and shows an error when the save fails', async () => {
+  it('keeps the input and shows the save error even after repeated Escape', async () => {
     const save = deferred();
     const onClose = vi.fn();
     render(<ContactForm isOpen onClose={onClose} onSubmit={() => save.promise} />);
 
     fillAndSubmit();
+    const input = screen.getByLabelText(/^Full Name/);
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
     await act(async () => save.reject(new Error('Network down')));
 
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(/not saved/i);
-    expect(screen.getByLabelText(/^Full Name/)).toHaveValue('Jamie Rivera');
+    expect(input).toHaveValue('Jamie Rivera');
     expect(screen.getByLabelText('Notes')).toHaveValue('Met at the conference');
     expect(screen.getByRole('button', { name: 'Add Contact' })).toBeEnabled();
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -142,7 +148,10 @@ describe('ContactForm closing while saving', () => {
 
     fillAndSubmit();
     await screen.findByRole('button', { name: 'Saving...' });
-    fireEvent.keyDown(document, { key: 'Escape' });
+    const cancel = new Event('cancel', { cancelable: true });
+    fireEvent(screen.getByRole('dialog'), cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Close modal' }));
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => save.resolve());

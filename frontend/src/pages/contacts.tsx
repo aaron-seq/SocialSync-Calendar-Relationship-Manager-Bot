@@ -10,7 +10,7 @@
  * - All buttons are wired up and functional
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { GlassCard, ClickableGlassCard } from '@/components/ui/glass-card';
@@ -90,6 +90,8 @@ export function Contacts() {
   }));
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | undefined>(undefined);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [contactToDelete, setContactToDelete] = useState<Contact | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -132,6 +134,12 @@ export function Contacts() {
       addToast({ type: 'error', message: (err as Error).message || 'Could not save contact' });
       throw err;
     }
+  };
+
+  // The menu item disappears before the dialog can remember what opened it.
+  const closeMenuForDialog = () => {
+    menuButton.current?.focus();
+    setOpenMenuId(null);
   };
 
   const askToDeleteContact = (contact: Contact) => {
@@ -252,7 +260,7 @@ export function Contacts() {
           )}
         </div>
         
-        <button className="btn-neon-solid flex items-center gap-2" onClick={handleAddContact}>
+        <button ref={addButton} className="btn-neon-solid flex items-center gap-2" onClick={handleAddContact}>
           <Plus className="w-4 h-4" />
           Add Contact
         </button>
@@ -394,6 +402,7 @@ export function Contacts() {
                     {/* More Button */}
                     <div className="relative">
                       <button 
+                        ref={openMenuId === contact.id ? menuButton : null}
                         aria-label={`More actions for ${contact.fullName}`}
                         className="p-2 rounded-lg hover:bg-white/5 transition-colors"
                         onClick={(e) => {
@@ -414,7 +423,7 @@ export function Contacts() {
                             onClick={(e) => {
                               e.stopPropagation();
                               handleEditContact(contact);
-                              setOpenMenuId(null);
+                              closeMenuForDialog();
                             }}
                             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-starlight hover:bg-white/5 rounded-lg transition-colors"
                           >
@@ -425,7 +434,7 @@ export function Contacts() {
                             onClick={(e) => {
                               e.stopPropagation();
                               askToDeleteContact(contact);
-                              setOpenMenuId(null);
+                              closeMenuForDialog();
                             }}
                             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-toxic-rose hover:bg-toxic-rose/10 rounded-lg transition-colors"
                           >
@@ -585,6 +594,7 @@ export function Contacts() {
       {/* Delete confirmation */}
       <Modal
         isOpen={contactToDelete !== null}
+        fallbackFocusRef={addButton}
         // Closing mid-delete would hide how it ended.
         onClose={isDeleting ? () => {} : () => setContactToDelete(null)}
         title={`Delete ${contactToDelete?.fullName}?`}
@@ -601,7 +611,7 @@ export function Contacts() {
             <div className="flex gap-3 pt-6">
               <button
                 type="button"
-                autoFocus
+                data-autofocus
                 className="flex-1 btn-neon"
                 onClick={() => setContactToDelete(null)}
                 disabled={isDeleting}
@@ -624,6 +634,7 @@ export function Contacts() {
       {/* Contact Form Modal */}
       <ContactForm
         isOpen={isFormOpen}
+        fallbackFocusRef={addButton}
         onClose={() => {
           setIsFormOpen(false);
           setEditingContact(undefined);
