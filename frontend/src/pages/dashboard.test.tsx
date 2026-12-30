@@ -189,9 +189,9 @@ describe('Dashboard: Upcoming list', () => {
     renderDashboard();
 
     const row = (name: string) => screen.getByText(name).parentElement!.parentElement;
-    expect(row('Alice')).toHaveTextContent('AliceBIRTHDAYToday');
-    expect(row('Bob')).toHaveTextContent('BobANNIVERSARY1d');
-    expect(row('Cara')).toHaveTextContent('CaraBIRTHDAY · Turns 376d');
+    expect(row('Alice')).toHaveTextContent('AliceBirthdayToday');
+    expect(row('Bob')).toHaveTextContent('BobAnniversary1d');
+    expect(row('Cara')).toHaveTextContent('CaraBirthday · Turns 376d');
   });
 });
 

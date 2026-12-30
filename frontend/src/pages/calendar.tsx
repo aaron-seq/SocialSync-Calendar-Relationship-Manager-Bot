@@ -21,6 +21,7 @@ import { EventForm } from '@/components/forms/event-form';
 import { ToastContainer, useToasts } from '@/components/ui/toast';
 import { useEvents, calculateDaysUntil, countByEventType } from '@/bloc/events/events.bloc';
 import { formatEventDate } from '@/utils/date-logic';
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels';
 import { useContacts } from '@/bloc/contacts/contacts.bloc';
 import { Calendar as CalendarIcon, Plus } from 'lucide-react';
 import type { Event, EventWithContact } from '@/types';
@@ -213,7 +214,7 @@ export function Calendar() {
                   </div>
                   <div>
                     <span className="text-xs text-moon-dust">Event Type</span>
-                    <p className="text-sm font-medium text-starlight">{selectedEvent.eventType}</p>
+                    <p className="text-sm font-medium text-starlight">{EVENT_TYPE_LABELS[selectedEvent.eventType]}</p>
                   </div>
                   <div>
                     <span className="text-xs text-moon-dust">Date</span>

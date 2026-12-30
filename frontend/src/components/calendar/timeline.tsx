@@ -4,6 +4,7 @@ import { GlassCard } from '@/components/ui/glass-card'
 import { calculateDaysUntil } from '@/bloc/events/events.bloc'
 import { cn } from '@/lib/utils'
 import { turningAge } from '@/utils/date-logic'
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels'
 import type { EventWithContact } from '@/types'
 import { Gift, Heart, Briefcase, GraduationCap, Home, Baby, Star, Calendar as CalendarIcon } from 'lucide-react'
 
@@ -128,7 +129,7 @@ export function Timeline({ events, onEventClick }: TimelineProps) {
                               {event.contactName}
                             </h4>
                             <p className="text-sm text-moon-dust truncate">
-                              {event.eventName || event.eventType}
+                              {event.eventName || EVENT_TYPE_LABELS[event.eventType]}
                             </p>
                             <p className="text-xs text-neon-violet font-medium">
                               {daysUntil === 0 ? 'Today' : relativeDays.format(daysUntil, 'day')}

@@ -13,7 +13,8 @@
 import { useState, useEffect } from 'react';
 import { Modal } from '@/components/ui/modal';
 import { cn } from '@/lib/utils';
-import { Calendar, Gift, Heart, Briefcase, GraduationCap, Baby, Home } from 'lucide-react';
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels';
+import { Gift, Heart, Briefcase, GraduationCap } from 'lucide-react';
 import type { 
   Event, 
   EventType, 
@@ -46,17 +47,13 @@ interface EventFormProps {
   editEvent?: Event;
 }
 
-const EVENT_TYPES: { value: EventType; label: string; icon: typeof Gift }[] = [
-  { value: 'BIRTHDAY', label: 'Birthday', icon: Gift },
-  { value: 'ANNIVERSARY', label: 'Anniversary', icon: Heart },
-  { value: 'PROMOTION', label: 'Promotion', icon: Briefcase },
-  { value: 'WEDDING', label: 'Wedding', icon: Heart },
-  { value: 'GRADUATION', label: 'Graduation', icon: GraduationCap },
-  { value: 'NEW_JOB', label: 'New Job', icon: Briefcase },
-  { value: 'NEW_BABY', label: 'New Baby', icon: Baby },
-  { value: 'HOUSE_WARMING', label: 'House Warming', icon: Home },
-  { value: 'NAME_DAY', label: 'Name Day', icon: Gift },
-  { value: 'CUSTOM', label: 'Custom', icon: Calendar },
+const QUICK_EVENT_TYPES: { value: EventType; icon: typeof Gift }[] = [
+  { value: 'BIRTHDAY', icon: Gift },
+  { value: 'ANNIVERSARY', icon: Heart },
+  { value: 'PROMOTION', icon: Briefcase },
+  { value: 'WEDDING', icon: Heart },
+  { value: 'GRADUATION', icon: GraduationCap },
+  { value: 'NEW_JOB', icon: Briefcase },
 ];
 
 const RECURRENCE_OPTIONS: { value: Event['recurrenceRule']; label: string }[] = [
@@ -241,7 +238,7 @@ export function EventForm({
             Event Type
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {EVENT_TYPES.slice(0, 6).map((type) => {
+            {QUICK_EVENT_TYPES.map((type) => {
               const Icon = type.icon;
               return (
                 <button
@@ -256,7 +253,7 @@ export function EventForm({
                   )}
                 >
                   <Icon className="w-4 h-4" />
-                  {type.label}
+                  {EVENT_TYPE_LABELS[type.value]}
                 </button>
               );
             })}
@@ -266,9 +263,9 @@ export function EventForm({
             onChange={(e) => setEventType(e.target.value as EventType)}
             className="mt-2 w-full px-4 py-2.5 rounded-xl bg-void-slate/50 border border-white/10 text-starlight focus:outline-none focus:border-neon-violet/50 transition-colors"
           >
-            {EVENT_TYPES.map((type) => (
-              <option key={type.value} value={type.value}>
-                {type.label}
+            {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
               </option>
             ))}
           </select>

@@ -6,7 +6,7 @@ describe('DraftCard', () => {
   const defaultProps = {
     id: '1',
     contactName: 'John Doe',
-    eventType: 'BIRTHDAY',
+    eventType: 'BIRTHDAY' as const,
     generatedContent: 'Happy Birthday!',
     status: 'WAITING_FOR_REVIEW' as const,
   };
@@ -15,6 +15,15 @@ describe('DraftCard', () => {
     render(<DraftCard {...defaultProps} />);
     expect(screen.getByText('John Doe')).toBeInTheDocument();
     expect(screen.getByText('Happy Birthday!')).toBeInTheDocument();
+  });
+
+  it('shows the event name when available and the type label otherwise', () => {
+    const props = { ...defaultProps, eventType: 'NEW_JOB' as const, scheduledTime: 'Tomorrow' };
+    const { rerender } = render(<DraftCard {...props} />);
+    expect(screen.getByText('New Job • Tomorrow')).toBeInTheDocument();
+
+    rerender(<DraftCard {...props} eventName="First day" />);
+    expect(screen.getByText('First day • Tomorrow')).toBeInTheDocument();
   });
 
   it('shows AI rationale when provided', () => {

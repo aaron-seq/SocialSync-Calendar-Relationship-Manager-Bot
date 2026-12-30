@@ -24,6 +24,7 @@ import { useInteractions } from '@/bloc/interactions/interactions.bloc';
 import { ReachOutCard } from '@/components/contacts/reach-out-card';
 import { selectReachOut } from '@/utils/cadence';
 import { turningAge } from '@/utils/date-logic';
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels';
 import { parseISO } from 'date-fns';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -340,7 +341,7 @@ export function Dashboard() {
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-starlight truncate">{event.contactName}</p>
                         <p className="text-xs text-moon-dust">
-                          {event.eventType}{age !== null && ` · Turns ${age}`}
+                          {EVENT_TYPE_LABELS[event.eventType]}{age !== null && ` · Turns ${age}`}
                         </p>
                       </div>
                       <span className="text-xs text-neon-violet font-medium">
