@@ -2,7 +2,7 @@
  * Shared dialog for the contact, event and delete forms.
  */
 
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import { motion, AnimatePresence, useIsPresent } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -19,8 +19,6 @@ interface ModalProps {
 
 // showModal makes the page inert, but Tab at either end can still reach browser chrome.
 function wrapTab(event: KeyboardEvent<HTMLDialogElement>) {
-  if (event.key !== 'Tab' || event.defaultPrevented) return;
-
   const dialog = event.currentTarget;
   const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
     'button, input, select, textarea, a[href], [tabindex]'
@@ -88,22 +86,32 @@ function ModalContent({
     }
   }, [isPresent]);
 
+  useLayoutEffect(() => {
+    // Move focus before disabling the submit button sends subsequent keys to the page.
+    const active = document.activeElement;
+    if (active?.matches(':disabled') && active.closest('dialog') === dialogRef.current) {
+      dialogRef.current?.focus();
+    }
+  });
+
+  function requestClose(event: SyntheticEvent<HTMLDialogElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (isPresent) onClose();
+  }
+
   return (
     <dialog
       ref={dialogRef}
       className="fixed inset-0 !m-0 h-full w-full max-h-none max-w-none bg-transparent p-4 text-inherit backdrop:bg-transparent open:flex items-center justify-center"
       aria-labelledby={titleId}
-      onKeyDown={wrapTab}
-      onCancel={event => {
-        // The caller can decline Escape while a save or delete is in progress.
-        event.preventDefault();
-        event.stopPropagation();
-        if (isPresent) onClose();
+      onKeyDown={event => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        // Chrome can make a second cancel event non-cancelable during a save.
+        if (event.key === 'Escape') requestClose(event);
+        if (event.key === 'Tab') wrapTab(event);
       }}
-      onBlur={event => {
-        // Disabling the focused submit button otherwise drops focus onto the page.
-        if (event.target.matches(':disabled')) event.currentTarget.focus();
-      }}
+      onCancel={requestClose}
       style={{ pointerEvents: isPresent ? 'auto' : 'none' }}
     >
       <motion.div
