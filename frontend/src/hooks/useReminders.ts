@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { differenceInCalendarDays, format, isValid, parseISO } from 'date-fns';
 import { calculateDaysUntil, useEvents } from '@/bloc/events/events.bloc';
 import { logger } from '@/lib/logger';
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels';
 
 const REMINDED_PREFIX = 'socialsync:reminded:';
 const REMINDED_RETENTION_DAYS = 30;
@@ -75,8 +76,9 @@ export function useReminders() {
         if (wasReminded(key)) return;
 
         try {
-          new Notification(`Upcoming Event: ${event.eventName || event.eventType}`, {
-            body: `${daysUntil === 0 ? 'Today' : `In ${daysUntil} days`}: ${event.eventType} for ${event.contactName}`,
+          const typeLabel = EVENT_TYPE_LABELS[event.eventType];
+          new Notification(`Upcoming Event: ${event.eventName || typeLabel}`, {
+            body: `${daysUntil === 0 ? 'Today' : `In ${daysUntil} days`}: ${typeLabel} for ${event.contactName}`,
             icon: '/icon-192.png'
           });
         } catch {

@@ -3,12 +3,14 @@ import { GlassCard } from '@/components/ui/glass-card'
 import { cn, getAutomationPolicyStyle } from '@/lib/utils'
 import { Check, CheckCheck, Edit3, X, Image } from 'lucide-react'
 import { AiRationaleCard } from '@/components/ui/ai-rationale-card'
+import type { EventType } from '@/types'
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels'
 
 interface DraftCardProps {
   id: string
   contactName: string
   contactAvatar?: string
-  eventType: string
+  eventType: EventType
   eventName?: string
   generatedContent: string
   generatedGifUrl?: string
@@ -81,7 +83,7 @@ export function DraftCard({
             <div>
               <h3 className="font-display font-semibold text-starlight">{contactName}</h3>
               <p className="text-sm text-moon-dust">
-                {eventName || eventType} • {scheduledTime}
+                {eventName || EVENT_TYPE_LABELS[eventType]} • {scheduledTime}
               </p>
             </div>
           </div>

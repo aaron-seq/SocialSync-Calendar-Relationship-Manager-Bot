@@ -142,6 +142,18 @@ describe('Calendar when contacts fail to load', () => {
 describe('Calendar timeline rows', () => {
   const row = (name: string) => screen.getByRole('heading', { name }).parentElement;
 
+  it('shows the same type label on the timeline and in event details', () => {
+    renderCalendar([event({ eventType: 'HOUSE_WARMING' })]);
+
+    fireEvent.click(screen.getByText('House Warming'));
+    expect(screen.getByText('Event Type').nextElementSibling).toHaveTextContent('House Warming');
+  });
+
+  it('keeps the event name on the timeline when one is set', () => {
+    renderCalendar([event({ eventType: 'CUSTOM', eventName: 'First marathon' })]);
+    expect(row('Alice')).toHaveTextContent('First marathon');
+  });
+
   it('shows the countdown, and Turns N when the birth year is known', () => {
     renderCalendar([
       event({ originalYear: 1990 }),

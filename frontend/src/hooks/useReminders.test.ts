@@ -17,7 +17,6 @@ function occurrence(overrides: Partial<EventWithContact> = {}): EventWithContact
     contactId: 'c1',
     contactName: 'Example Contact',
     eventType: 'BIRTHDAY',
-    eventName: 'Birthday',
     eventDate: '2026-12-21',
     recurrenceRule: 'YEARLY',
     significanceLevel: 'MEDIUM',
@@ -71,7 +70,7 @@ it('shows an eligible reminder when permission is already granted', () => {
   const notify = grantNotifications();
   renderHook(() => useReminders());
   expect(notify).toHaveBeenCalledWith('Upcoming Event: Birthday',
-    expect.objectContaining({ body: 'Today: BIRTHDAY for Example Contact' }));
+    expect.objectContaining({ body: 'Today: Birthday for Example Contact' }));
 });
 
 it('keeps the app usable when the browser rejects the notification constructor', () => {
@@ -125,7 +124,7 @@ describe('reminder dedupe', () => {
 
     expect(notify).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenLastCalledWith('Upcoming Event: Birthday',
-      expect.objectContaining({ body: 'Today: BIRTHDAY for Example Contact' }));
+      expect.objectContaining({ body: 'Today: Birthday for Example Contact' }));
   });
 
   it('keeps different series apart', () => {

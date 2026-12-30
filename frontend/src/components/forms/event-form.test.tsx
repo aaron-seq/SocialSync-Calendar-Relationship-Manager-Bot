@@ -35,6 +35,19 @@ function fillAndSubmit() {
 }
 
 describe('EventForm submit', () => {
+  it('displays a readable event type and submits its stored code', async () => {
+    const onSubmit = vi.fn();
+    render(<EventForm isOpen onClose={vi.fn()} onSubmit={onSubmit} contacts={[contact]} />);
+
+    fireEvent.change(screen.getByDisplayValue('Birthday'), { target: { value: 'HOUSE_WARMING' } });
+    expect(screen.getByDisplayValue('House Warming')).toBeInTheDocument();
+    fillAndSubmit();
+
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'HOUSE_WARMING' }));
+    });
+  });
+
   it('opens clean after a failed save was closed', async () => {
     const props = { onClose: vi.fn(), onSubmit: vi.fn().mockRejectedValue(new Error('Network down')), contacts: [contact] };
     const { rerender } = render(<EventForm isOpen {...props} />);

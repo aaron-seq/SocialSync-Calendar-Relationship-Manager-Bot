@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react';
 import { Filter } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { EVENT_TYPE_LABELS } from '@/utils/event-labels';
 import type { EventType } from '@/types';
 
 interface EventFilters {
@@ -12,20 +13,6 @@ interface EventFilters {
 }
 
 export const DEFAULT_EVENT_FILTERS: EventFilters = { eventType: 'ALL', highOnly: false };
-
-const TYPE_LABELS: Record<EventFilters['eventType'], string> = {
-  ALL: 'All',
-  BIRTHDAY: 'Birthday',
-  ANNIVERSARY: 'Anniversary',
-  PROMOTION: 'Promotion',
-  WEDDING: 'Wedding',
-  GRADUATION: 'Graduation',
-  NEW_JOB: 'New Job',
-  NEW_BABY: 'New Baby',
-  HOUSE_WARMING: 'House Warming',
-  NAME_DAY: 'Name Day',
-  CUSTOM: 'Custom',
-};
 
 interface EventFilterMenuProps {
   filters: EventFilters;
@@ -69,7 +56,8 @@ export function EventFilterMenu({ filters, onChange }: EventFilterMenuProps) {
               onChange={(e) => onChange({ ...filters, eventType: e.target.value as EventFilters['eventType'] })}
               className="w-full px-3 py-2 rounded-lg bg-void-slate/50 border border-white/10 text-sm text-starlight focus:outline-none focus:border-neon-violet/50"
             >
-              {Object.entries(TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              <option value="ALL">All</option>
+              {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </div>
 
