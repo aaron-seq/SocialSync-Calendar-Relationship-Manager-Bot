@@ -77,6 +77,24 @@ describe('DraftCard', () => {
     expect(screen.getByRole('button', { name: 'Mark as sent' })).toBeDisabled();
   });
 
+  it('offers Copy on approved drafts only and disables it while busy', () => {
+    const onCopy = vi.fn();
+    const onClick = vi.fn();
+    const { rerender } = render(<DraftCard {...defaultProps} onCopy={onCopy} onClick={onClick} />);
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    rerender(<DraftCard {...defaultProps} status="PENDING_GENERATION" onCopy={onCopy} onClick={onClick} />);
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    rerender(<DraftCard {...defaultProps} status="APPROVED_WAITING" onCopy={onCopy} onClick={onClick} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledOnce();
+    expect(onClick).not.toHaveBeenCalled();
+    rerender(<DraftCard {...defaultProps} status="APPROVED_WAITING" isBusy onCopy={onCopy} onClick={onClick} />);
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy).toBeDisabled();
+    fireEvent.click(copy);
+    expect(onCopy).toHaveBeenCalledOnce();
+  });
+
   it('disables actions while a change is pending', () => {
     const onApprove = vi.fn();
     render(<DraftCard {...defaultProps} isBusy onApprove={onApprove} />);
