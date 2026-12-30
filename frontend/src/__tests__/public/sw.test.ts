@@ -13,7 +13,11 @@ type Listener = (event: WorkerEvent) => void;
 // Imported, not evaluated from a string, so v8 can attribute coverage to the file.
 const workerPath = '../../../public/sw.js';
 
-const cachedCopies: Record<string, string> = { '/': 'cached-shell', '/assets/app.js': 'cached-asset' };
+const cachedCopies: Record<string, string> = {
+  '/': 'cached-shell',
+  '/assets/app.js': 'cached-asset',
+  '/assets/inter-latin-wght-normal-a1.woff2': 'cached-font',
+};
 
 async function loadWorker() {
   const listeners: Record<string, Listener> = {};
@@ -83,7 +87,12 @@ describe('service worker caching', () => {
     expect(respondWith).not.toHaveBeenCalled();
   });
 
-  it.each(['/assets/app.js', '/manifest.json', '/icon-192.png'])('caches the app file %s', async (path) => {
+  it.each([
+    '/assets/app.js',
+    '/assets/inter-latin-wght-normal-a1.woff2',
+    '/manifest.json',
+    '/icon-192.png',
+  ])('caches the app file %s', async (path) => {
     const { cache } = await runFetch(`https://app.example${path}`, fakeResponse(true));
     expect(cache.put).toHaveBeenCalledTimes(1);
   });
@@ -93,7 +102,7 @@ describe('service worker caching', () => {
     expect(cache.put).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['/api/example', '/auth/callback', '/api/assets/x.js', '/icon-192.png/private'])(
+  it.each(['/api/example', '/auth/callback', '/api/assets/x.js', '/fonts/inter.woff2', '/icon-192.png/private'])(
     'does not cache %s, which is not an app file', async (path) => {
       const { cache, result } = await runFetch(`https://app.example${path}`, fakeResponse(true));
       expect(result).toMatchObject({ ok: true });
@@ -131,9 +140,12 @@ describe('service worker caching', () => {
     await expect(waitUntil.mock.calls[0][0]).resolves.toBeUndefined();
   });
 
-  it('serves the cached copy when the network fails', async () => {
-    const { result } = await runFetch('https://app.example/assets/app.js', new Error('offline'));
-    expect(result).toBe('cached-asset');
+  it.each([
+    ['/assets/app.js', 'cached-asset'],
+    ['/assets/inter-latin-wght-normal-a1.woff2', 'cached-font'],
+  ])('serves the cached copy of %s when the network fails', async (path, expected) => {
+    const { result } = await runFetch(`https://app.example${path}`, new Error('offline'));
+    expect(result).toBe(expected);
   });
 
   it.each(['/', '/contacts'])('serves the cached shell for an offline navigation to %s', async (path) => {

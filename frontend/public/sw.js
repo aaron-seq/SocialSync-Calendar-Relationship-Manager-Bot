@@ -12,6 +12,8 @@ self.addEventListener('install', (event) => {
     await cache.addAll(ASSETS_TO_CACHE);
     // The first visit loads the script and styles before this worker is in
     // control. Without them the cached page would be blank offline.
+    // Font subsets (.woff2) referenced from CSS are cached at runtime by the
+    // fetch handler instead, so install doesn't download unused unicode-range subsets.
     const html = await (await cache.match('/')).text();
     await cache.addAll([...html.matchAll(/"(\/assets\/[^"]+)"/g)].map((match) => match[1]));
     await self.skipWaiting();
