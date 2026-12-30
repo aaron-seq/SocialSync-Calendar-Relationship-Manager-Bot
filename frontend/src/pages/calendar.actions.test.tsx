@@ -9,7 +9,7 @@ vi.mock('@/services/supabase.service', async () => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: (...args) => fetch(...args) },
   });
-  return { getSupabaseClient: () => client, isSupabaseConfigured: () => true };
+  return { getSupabaseClient: () => client, isSupabaseConfigured: () => true, getUserId: async () => 'u1' };
 });
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 

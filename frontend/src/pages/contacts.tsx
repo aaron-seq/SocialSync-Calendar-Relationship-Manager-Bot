@@ -36,7 +36,6 @@ import { useDrafts } from '@/bloc/messages/messages.bloc';
 import {
   useInteractions,
   defaultInteractionFor,
-  InteractionNotSyncedError,
 } from '@/bloc/interactions/interactions.bloc';
 import type { QuickLogOptions } from '@/bloc/interactions/interactions.bloc';
 import { LogContactButton } from '@/components/contacts/log-contact-button';
@@ -158,9 +157,7 @@ export function Contacts() {
   };
   
   /**
-   * Resolves true when the log was saved; failures are shown as a toast. A log
-   * that was saved without updating the contact still counts as saved, so the
-   * panel clears its draft and a second Save does not add a duplicate.
+   * Resolves true when the log was saved; failures are shown as a toast.
    */
   const handleQuickLog = async (contact: Contact, options?: QuickLogOptions): Promise<boolean> => {
     try {
@@ -173,10 +170,6 @@ export function Contacts() {
       });
       return true;
     } catch (err) {
-      if (err instanceof InteractionNotSyncedError) {
-        addToast({ type: 'warning', message: err.message });
-        return true;
-      }
       addToast({ type: 'error', message: (err as Error).message || 'Could not log contact' });
       return false;
     }

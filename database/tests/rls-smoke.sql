@@ -240,6 +240,19 @@ begin
   raise exception 'Smoke test FAILED: no error from: %', statement;
 end $$;
 
+create function pg_temp.expect_sqlstate(statement text, want_state text) returns void language plpgsql as $$
+begin
+  begin
+    execute statement;
+  exception when others then
+    if sqlstate <> want_state then
+      raise exception 'Smoke test FAILED: expected sqlstate %, got % ("%") from: %', want_state, sqlstate, sqlerrm, statement;
+    end if;
+    return;
+  end;
+  raise exception 'Smoke test FAILED: no error (expected sqlstate %) from: %', want_state, statement;
+end $$;
+
 -- touchpoints: the contact's logs other than notes; the seeded call is one.
 create function pg_temp.expect_state(step text, status text, touchpoints int, last_contact timestamptz) returns void
 language plpgsql as $$
@@ -307,20 +320,38 @@ begin
   execute undo;
   perform pg_temp.expect_state('undone with no earlier date', 'APPROVED_WAITING', 1, call_date);
 
-  -- A date already in the future is neither moved back by the mark nor by undo.
+  -- A date already in the future is neither moved back by the mark nor by undo,
+  -- and the future date is not saved into previous_last_interaction_date.
   update contacts set last_interaction_date = t0 + interval '2 days';
   execute mark;
   perform pg_temp.expect_state('marked with a later date', 'SENT', 2, t0 + interval '2 days');
+  if (select previous_last_interaction_date from interaction_logs where message_queue_id = d1) is not null then
+    raise exception 'Smoke test FAILED: mark_draft_sent saved a future previous_last_interaction_date';
+  end if;
   execute undo;
   perform pg_temp.expect_state('undone with a later date', 'APPROVED_WAITING', 1, t0 + interval '2 days');
 
   -- Users can write their own logs, so the saved date may be anything: undo
-  -- never uses it to move the date forward.
+  -- never uses it to move the date forward, nor hands a future date to a sibling.
   update contacts set last_interaction_date = manual;
   execute mark;
   update interaction_logs set previous_last_interaction_date = t0 + interval '5 days' where message_queue_id = d1;
   execute undo;
   perform pg_temp.expect_state('undone with a tampered saved date', 'APPROVED_WAITING', 1, call_date);
+
+  -- Sibling hand-off cap on undo_mark_draft_sent.
+  update contacts set last_interaction_date = manual;
+  execute mark;
+  update interaction_logs set interaction_date = t0 - interval '1 hour',
+    previous_last_interaction_date = t0 + interval '5 days' where message_queue_id = d1;
+  update contacts set last_interaction_date = t0 - interval '1 hour';
+  perform mark_draft_sent(d2);
+  execute undo;
+  if (select previous_last_interaction_date from interaction_logs where message_queue_id = d2) is not null then
+    raise exception 'Smoke test FAILED: undo_mark_draft_sent handed off a future previous_last_interaction_date';
+  end if;
+  perform undo_mark_draft_sent(d2);
+  perform pg_temp.expect_state('sibling cap undone back to call_date', 'APPROVED_WAITING', 1, call_date);
 
   -- A manual change after the mark, even to an older date, survives undo.
   execute mark;
@@ -393,5 +424,163 @@ select pg_temp.expect_none('user B, after a mark,') \g /dev/null
 reset role;
 select pg_temp.expect_only_a_can($$select undo_mark_draft_sent('30000000-0000-0000-0000-00000000000a')$$,
   'Draft is unavailable%') \g /dev/null
+
+-- Atomic log_interaction / delete_interaction RPC matrix (as user A, then isolation checks).
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false) \g /dev/null
+do $$
+declare
+  a constant uuid := '10000000-0000-0000-0000-00000000000a';
+  d1 constant uuid := '30000000-0000-0000-0000-00000000000a';
+  t0 constant timestamptz := now();
+  call_date constant timestamptz := t0 - interval '40 days';
+  manual constant timestamptz := t0 - interval '30 days';
+  res jsonb;
+  del jsonb;
+  id_note uuid;
+  id_back uuid;
+  id_now uuid;
+  id_skew uuid;
+  id_l1 uuid;
+  id_l2 uuid;
+  id_sent uuid;
+begin
+  -- Reset contact state cleanly (d1 is APPROVED_WAITING; remove orphan logs
+  -- left by earlier mark/delete tests so only the seeded CALL remains).
+  delete from interaction_logs where contact_id = a and interaction_type <> 'CALL';
+  update interaction_logs set interaction_date = call_date where contact_id = a and interaction_type = 'CALL';
+  update contacts set last_interaction_date = manual where id = a;
+
+  -- NOTE does not touch last_interaction_date, and trims blank summary to null.
+  res := public.log_interaction(a, 'NOTE', null, '   ', null);
+  if not (res ? 'id' and res ? 'contact_id' and res ? 'interaction_date')
+    or res->>'contact_id' <> a::text
+    or res->'summary' <> 'null'::jsonb
+    or (res->>'interaction_date')::timestamptz <> t0 then
+    raise exception 'Smoke test FAILED: NOTE log_interaction returned unexpected payload %', res;
+  end if;
+  id_note := (res->>'id')::uuid;
+  perform pg_temp.expect_state('NOTE logged', 'APPROVED_WAITING', 1, manual);
+  del := public.delete_interaction(id_note);
+  if not (del ? 'id' and del ? 'contact_id' and del ? 'interaction_date')
+    or del->>'id' <> id_note::text
+    or del->>'contact_id' <> a::text then
+    raise exception 'Smoke test FAILED: NOTE delete_interaction returned unexpected payload %', del;
+  end if;
+  perform pg_temp.expect_state('NOTE deleted', 'APPROVED_WAITING', 1, manual);
+
+  -- Back-dated touchpoint does not move last_interaction_date backward and trims summary.
+  res := public.log_interaction(a, 'CALL', 'PHONE', '  caught up  ', t0 - interval '35 days');
+  id_back := (res->>'id')::uuid;
+  if res->>'summary' <> 'caught up'
+     or not (res ? 'previous_last_interaction_date')
+     or res->'previous_last_interaction_date' <> 'null'::jsonb then
+    raise exception 'Smoke test FAILED: back-dated log_interaction payload %', res;
+  end if;
+  perform pg_temp.expect_state('back-dated CALL logged', 'APPROVED_WAITING', 2, manual);
+  perform public.delete_interaction(id_back);
+  perform pg_temp.expect_state('back-dated CALL deleted', 'APPROVED_WAITING', 1, manual);
+
+  -- Omitted / null date defaults to now(), and delete restores manual date.
+  res := public.log_interaction(a, 'MEETING');
+  id_now := (res->>'id')::uuid;
+  if (res->>'interaction_date')::timestamptz <> t0 then
+    raise exception 'Smoke test FAILED: default date was not now(): %', res;
+  end if;
+  perform pg_temp.expect_state('default-date MEETING logged', 'APPROVED_WAITING', 2, t0);
+  perform public.delete_interaction(id_now);
+  perform pg_temp.expect_state('default-date MEETING deleted', 'APPROVED_WAITING', 1, manual);
+
+  -- Double delete fails with P0002.
+  perform pg_temp.expect_sqlstate(format('select public.delete_interaction(%L)', id_now), 'P0002');
+
+  -- Date bounds: +6m, infinity, -infinity fail with 22023; +4m passes.
+  perform pg_temp.expect_sqlstate(
+    format('select public.log_interaction(%L, %L, null, null, %L::timestamptz)', a, 'CALL', t0 + interval '6 minutes'),
+    '22023');
+  perform pg_temp.expect_sqlstate(
+    format('select public.log_interaction(%L, %L, null, null, %L::timestamptz)', a, 'CALL', 'infinity'),
+    '22023');
+  perform pg_temp.expect_sqlstate(
+    format('select public.log_interaction(%L, %L, null, null, %L::timestamptz)', a, 'CALL', '-infinity'),
+    '22023');
+  res := public.log_interaction(a, 'CALL', 'PHONE', null, t0 + interval '4 minutes');
+  id_skew := (res->>'id')::uuid;
+  perform pg_temp.expect_state('4-minute future skew allowed', 'APPROVED_WAITING', 2, t0 + interval '4 minutes');
+  perform public.delete_interaction(id_skew);
+  perform pg_temp.expect_state('4-minute future skew deleted', 'APPROVED_WAITING', 1, manual);
+
+  -- Future last_interaction_date is not saved in log_interaction either.
+  update contacts set last_interaction_date = t0 + interval '2 days' where id = a;
+  res := public.log_interaction(a, 'CALL', 'PHONE', null, t0);
+  id_l1 := (res->>'id')::uuid;
+  if not (res ? 'previous_last_interaction_date')
+     or res->'previous_last_interaction_date' <> 'null'::jsonb then
+    raise exception 'Smoke test FAILED: log_interaction saved a future previous_last_interaction_date: %', res;
+  end if;
+  perform pg_temp.expect_state('logged with future contact date', 'APPROVED_WAITING', 2, t0 + interval '2 days');
+  perform public.delete_interaction(id_l1);
+  perform pg_temp.expect_state('deleted with future contact date', 'APPROVED_WAITING', 1, t0 + interval '2 days');
+
+  -- Sibling hand-off cap on delete_interaction.
+  update contacts set last_interaction_date = manual where id = a;
+  res := public.log_interaction(a, 'CALL', 'PHONE', null, t0 - interval '1 hour');
+  id_l1 := (res->>'id')::uuid;
+  res := public.log_interaction(a, 'CALL', 'PHONE', null, t0);
+  id_l2 := (res->>'id')::uuid;
+  update interaction_logs set previous_last_interaction_date = t0 + interval '5 days' where id = id_l1;
+  perform public.delete_interaction(id_l1);
+  if (select previous_last_interaction_date from interaction_logs where id = id_l2) is not null then
+    raise exception 'Smoke test FAILED: delete_interaction handed off a future previous_last_interaction_date';
+  end if;
+  perform pg_temp.expect_state('sibling cap l1 deleted', 'APPROVED_WAITING', 2, t0);
+  perform public.delete_interaction(id_l2);
+  perform pg_temp.expect_state('sibling cap l2 deleted back to call_date', 'APPROVED_WAITING', 1, call_date);
+
+  -- Deleting a MESSAGE_SENT log leaves the draft SENT.
+  perform public.mark_draft_sent(d1);
+  select id into strict id_sent from interaction_logs where message_queue_id = d1;
+  perform public.delete_interaction(id_sent);
+  perform pg_temp.expect_state('MESSAGE_SENT deleted leaves draft SENT', 'SENT', 1, call_date);
+  perform pg_temp.expect_error(format('select public.undo_mark_draft_sent(%L)', d1),
+    'The contact log for this draft was already deleted%');
+
+  -- Restore draft + seed a fresh log for isolation tests below.
+  update message_queue set status = 'APPROVED_WAITING', actual_sent_time = null where id = d1;
+  update contacts set last_interaction_date = manual where id = a;
+end $$;
+
+-- Auth and cross-user isolation for log_interaction and delete_interaction.
+reset role;
+do $$
+declare
+  a_contact constant uuid := '10000000-0000-0000-0000-00000000000a';
+  a_log uuid;
+begin
+  select id into strict a_log from interaction_logs where contact_id = a_contact and interaction_type = 'CALL' limit 1;
+  truncate baseline;
+  insert into baseline select * from pg_temp.rows_of_a();
+
+  -- User B cannot log against or delete user A's records.
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', true);
+  perform set_config('role', 'authenticated', true);
+  perform pg_temp.expect_sqlstate(format('select public.log_interaction(%L, %L)', a_contact, 'CALL'), 'P0002');
+  perform pg_temp.expect_sqlstate(format('select public.delete_interaction(%L)', a_log), 'P0002');
+
+  -- Authenticated with empty sub raises 28000.
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform pg_temp.expect_sqlstate(format('select public.log_interaction(%L, %L)', a_contact, 'CALL'), '28000');
+  perform pg_temp.expect_sqlstate(format('select public.delete_interaction(%L)', a_log), '28000');
+
+  -- anon is denied execute (42501).
+  perform set_config('role', 'anon', true);
+  perform pg_temp.expect_sqlstate(format('select public.log_interaction(%L, %L)', a_contact, 'CALL'), '42501');
+  perform pg_temp.expect_sqlstate(format('select public.delete_interaction(%L)', a_log), '42501');
+
+  perform set_config('role', 'none', true);
+  if exists (select * from pg_temp.rows_of_a() except select * from baseline) then
+    raise exception 'RLS smoke test FAILED: refused interaction RPC calls changed user A''s rows';
+  end if;
+end $$;
 
 do $$ begin raise notice 'RLS smoke test passed'; end $$;

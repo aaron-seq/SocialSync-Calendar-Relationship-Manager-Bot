@@ -390,85 +390,304 @@ create trigger update_user_preferences_updated_at
 
 -- "Mark as sent": the user confirms they sent an approved draft themselves.
 -- One transaction: draft to SENT, one linked log, last-contact date forward.
--- Both functions run with the caller's rights, so the policies below apply.
-create or replace function mark_draft_sent(draft_id uuid)
+-- All RPCs below run with the caller's rights, so the policies below apply, and
+-- lock in canonical order: contacts (Rank 1) -> message_queue (Rank 2) ->
+-- interaction_logs (Rank 3).
+create or replace function public.mark_draft_sent(draft_id uuid)
 returns uuid
-language plpgsql security invoker set search_path = ''
+language plpgsql
+security invoker
+set search_path = ''
 as $$
 declare
-  draft public.message_queue;
-  previous timestamptz;
+  v_contact_id uuid;
+  v_previous timestamptz;
+  v_saved_previous timestamptz;
+  v_now timestamptz := now();
+  v_draft public.message_queue;
 begin
-  -- The status filter and the row lock let only one of two concurrent calls through.
-  update public.message_queue
-    set status = 'SENT', actual_sent_time = now()
-    where id = draft_id and status = 'APPROVED_WAITING'
-    returning * into draft;
+  -- Pre-read contact_id unlocked so we can acquire locks in canonical order:
+  -- contacts -> message_queue -> interaction_logs.
+  select contact_id into v_contact_id
+    from public.message_queue
+    where id = draft_id;
   if not found then
     raise exception 'Draft is unavailable or not approved. Refresh the queue.';
   end if;
 
-  select last_interaction_date into strict previous
-    from public.contacts where id = draft.contact_id for update;
+  -- Rank 1: lock the contact row first.
+  select last_interaction_date into v_previous
+    from public.contacts
+    where id = v_contact_id
+    for no key update;
+  if not found then
+    raise exception 'Draft is unavailable or not approved. Refresh the queue.';
+  end if;
 
+  -- Rank 2: lock and update the draft, re-checking contact_id after the lock.
+  update public.message_queue
+    set status = 'SENT', actual_sent_time = v_now
+    where id = draft_id
+      and contact_id = v_contact_id
+      and status = 'APPROVED_WAITING'
+    returning * into v_draft;
+  if not found then
+    raise exception 'Draft is unavailable or not approved. Refresh the queue.';
+  end if;
+
+  -- Never record a previous date newer than this mark; future dates are left
+  -- untouched by greatest() below and must not be handed off on undo.
+  v_saved_previous := case
+    when v_previous <= v_now then v_previous
+    else null
+  end;
+
+  -- Rank 3: insert the linked interaction log.
   insert into public.interaction_logs
     (contact_id, interaction_type, platform, interaction_date, message_queue_id, previous_last_interaction_date)
-    values (draft.contact_id, 'MESSAGE_SENT', draft.platform_used, now(), draft.id, previous);
+    values (v_draft.contact_id, 'MESSAGE_SENT', v_draft.platform_used, v_now, v_draft.id, v_saved_previous);
 
   update public.contacts
-    set last_interaction_date = greatest(last_interaction_date, now())
-    where id = draft.contact_id;
+    set last_interaction_date = greatest(last_interaction_date, v_now)
+    where id = v_draft.contact_id;
   return draft_id;
 end;
 $$;
 
-create or replace function undo_mark_draft_sent(draft_id uuid)
+create or replace function public.undo_mark_draft_sent(draft_id uuid)
 returns uuid
-language plpgsql security invoker set search_path = ''
+language plpgsql
+security invoker
+set search_path = ''
 as $$
 declare
-  entry public.interaction_logs;
+  v_contact_id uuid;
+  v_entry public.interaction_logs;
+  v_handoff timestamptz;
 begin
-  update public.message_queue
-    set status = 'APPROVED_WAITING', actual_sent_time = null
-    where id = draft_id and status = 'SENT';
+  -- Pre-read contact_id unlocked so we can acquire locks in canonical order:
+  -- contacts -> message_queue -> interaction_logs.
+  select contact_id into v_contact_id
+    from public.message_queue
+    where id = draft_id;
   if not found then
     raise exception 'Draft is unavailable or not marked as sent. Refresh the queue.';
   end if;
 
+  -- Rank 1: lock the contact row first.
+  perform 1
+    from public.contacts
+    where id = v_contact_id
+    for no key update;
+  if not found then
+    raise exception 'Draft is unavailable or not marked as sent. Refresh the queue.';
+  end if;
+
+  -- Rank 2: lock and revert the draft, re-checking contact_id after the lock.
+  update public.message_queue
+    set status = 'APPROVED_WAITING', actual_sent_time = null
+    where id = draft_id
+      and contact_id = v_contact_id
+      and status = 'SENT';
+  if not found then
+    raise exception 'Draft is unavailable or not marked as sent. Refresh the queue.';
+  end if;
+
+  -- Rank 3: delete the linked interaction log, re-checking contact_id.
   delete from public.interaction_logs
     where message_queue_id = draft_id
-    returning * into entry;
+      and contact_id = v_contact_id
+    returning * into v_entry;
   if not found then
     raise exception 'The contact log for this draft was already deleted, so there is nothing to undo.';
   end if;
+
+  -- Cap hand-off so a tampered or future saved date never propagates forward.
+  v_handoff := case
+    when v_entry.previous_last_interaction_date <= v_entry.interaction_date
+      then v_entry.previous_last_interaction_date
+    else null
+  end;
 
   -- Only take back what the mark did: if the date is no longer the one it set
   -- (another touchpoint or a manual change), leave it. Never moves it forward.
   update public.contacts
     set last_interaction_date = (
       select max(earlier) from (
-        select entry.previous_last_interaction_date
+        select v_handoff
         union all
         select interaction_date from public.interaction_logs
-          where contact_id = entry.contact_id and interaction_type <> 'NOTE'
+          where contact_id = v_entry.contact_id and interaction_type <> 'NOTE'
       ) as dates(earlier)
-      where earlier <= entry.interaction_date
+      where earlier <= v_entry.interaction_date
     )
-    where id = entry.contact_id and last_interaction_date = entry.interaction_date;
+    where id = v_entry.contact_id and last_interaction_date = v_entry.interaction_date;
 
-  -- A later mark may have saved the date this one set; hand it the older date.
+  -- A later mark may have saved the date this one set; hand it the capped older date.
   update public.interaction_logs
-    set previous_last_interaction_date = entry.previous_last_interaction_date
-    where contact_id = entry.contact_id
-      and previous_last_interaction_date = entry.interaction_date;
+    set previous_last_interaction_date = v_handoff
+    where contact_id = v_entry.contact_id
+      and previous_last_interaction_date = v_entry.interaction_date;
   return draft_id;
 end;
 $$;
 
+create or replace function public.log_interaction(
+  p_contact_id uuid,
+  p_interaction_type text,
+  p_platform text default null,
+  p_summary text default null,
+  p_interaction_date timestamptz default null
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_now timestamptz := now();
+  v_date timestamptz := coalesce(p_interaction_date, v_now);
+  v_previous timestamptz;
+  v_saved_previous timestamptz;
+  v_log public.interaction_logs;
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in' using errcode = '28000';
+  end if;
+
+  if not isfinite(v_date) or v_date > v_now + interval '5 minutes' then
+    raise exception 'Interaction date must be a valid date no more than 5 minutes in the future.'
+      using errcode = '22023';
+  end if;
+
+  -- Rank 1: lock the contact row first.
+  select last_interaction_date into v_previous
+    from public.contacts
+    where id = p_contact_id
+    for no key update;
+  if not found then
+    raise exception 'Contact not found' using errcode = 'P0002';
+  end if;
+
+  if p_interaction_type <> 'NOTE' then
+    v_saved_previous := case
+      when v_previous <= v_date then v_previous
+      else null
+    end;
+  end if;
+
+  -- Rank 3: insert the interaction log.
+  insert into public.interaction_logs
+    (contact_id, interaction_type, platform, summary, interaction_date, previous_last_interaction_date)
+    values (
+      p_contact_id,
+      p_interaction_type,
+      p_platform,
+      nullif(btrim(p_summary), ''),
+      v_date,
+      v_saved_previous
+    )
+    returning * into v_log;
+
+  if p_interaction_type <> 'NOTE' then
+    update public.contacts
+      set last_interaction_date = greatest(last_interaction_date, v_date)
+      where id = p_contact_id;
+  end if;
+
+  return to_jsonb(v_log);
+end;
+$$;
+
+create or replace function public.delete_interaction(p_log_id uuid)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_contact_id uuid;
+  v_entry public.interaction_logs;
+  v_handoff timestamptz;
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in' using errcode = '28000';
+  end if;
+
+  -- Pre-read contact_id unlocked so we can acquire locks in canonical order:
+  -- contacts -> interaction_logs.
+  select contact_id into v_contact_id
+    from public.interaction_logs
+    where id = p_log_id;
+  if not found then
+    raise exception 'Interaction not found' using errcode = 'P0002';
+  end if;
+
+  -- Rank 1: lock the contact row first.
+  perform 1
+    from public.contacts
+    where id = v_contact_id
+    for no key update;
+  if not found then
+    raise exception 'Interaction not found' using errcode = 'P0002';
+  end if;
+
+  -- Rank 3: delete the log, re-checking contact_id after the lock.
+  delete from public.interaction_logs
+    where id = p_log_id
+      and contact_id = v_contact_id
+    returning * into v_entry;
+  if not found then
+    raise exception 'Interaction not found' using errcode = 'P0002';
+  end if;
+
+  if v_entry.interaction_type <> 'NOTE' then
+    -- Cap hand-off so a tampered or future saved date never propagates forward.
+    v_handoff := case
+      when v_entry.previous_last_interaction_date <= v_entry.interaction_date
+        then v_entry.previous_last_interaction_date
+      else null
+    end;
+
+    update public.contacts
+      set last_interaction_date = (
+        select max(earlier) from (
+          select v_handoff
+          union all
+          select interaction_date from public.interaction_logs
+            where contact_id = v_entry.contact_id and interaction_type <> 'NOTE'
+        ) as dates(earlier)
+        where earlier <= v_entry.interaction_date
+      )
+      where id = v_entry.contact_id and last_interaction_date = v_entry.interaction_date;
+
+    update public.interaction_logs
+      set previous_last_interaction_date = v_handoff
+      where contact_id = v_entry.contact_id
+        and previous_last_interaction_date = v_entry.interaction_date;
+  end if;
+
+  return jsonb_build_object(
+    'id', v_entry.id,
+    'contact_id', v_entry.contact_id,
+    'interaction_date', v_entry.interaction_date
+  );
+end;
+$$;
+
 -- Supabase grants execute on new functions to anon directly, Postgres to public.
-revoke execute on function mark_draft_sent(uuid), undo_mark_draft_sent(uuid) from public, anon;
-grant execute on function mark_draft_sent(uuid), undo_mark_draft_sent(uuid) to authenticated;
+revoke execute on function
+  public.mark_draft_sent(uuid),
+  public.undo_mark_draft_sent(uuid),
+  public.log_interaction(uuid, text, text, text, timestamptz),
+  public.delete_interaction(uuid)
+from public, anon;
+grant execute on function
+  public.mark_draft_sent(uuid),
+  public.undo_mark_draft_sent(uuid),
+  public.log_interaction(uuid, text, text, text, timestamptz),
+  public.delete_interaction(uuid)
+to authenticated;
 
 -- ============================================================
 -- 8. ROW LEVEL SECURITY (RLS)
@@ -641,19 +860,20 @@ left join message_queue mq on c.id = mq.contact_id
 group by c.id;
 
 -- =============================================================================
--- 9. REALTIME
+-- 10. REALTIME
 -- =============================================================================
 -- The blocs subscribe via useRealtime, but Supabase only streams changes for
 -- tables in the supabase_realtime publication. Without this, subscriptions
 -- connect and never receive an event, so open tabs and other devices go stale.
 -- For INSERT and UPDATE, subscribers only receive rows their policies allow.
 -- Supabase documents that RLS is not applied to DELETE events.
+-- interaction_logs has no Realtime subscriber in the app, so it is excluded.
 
 do $$
 declare
   t text;
 begin
-  foreach t in array array['contacts', 'events', 'message_queue', 'interaction_logs']
+  foreach t in array array['contacts', 'events', 'message_queue']
   loop
     if not exists (
       select 1 from pg_publication_tables
@@ -672,7 +892,7 @@ alter table events replica identity full;
 alter table message_queue replica identity full;
 
 -- =============================================================================
--- 10. DELETE ALL MY DATA
+-- 11. DELETE ALL MY DATA
 -- =============================================================================
 -- Deletes every row the caller owns, as one transaction: any error leaves all
 -- of it in place. It runs with the caller's rights, so the row-level security
@@ -692,6 +912,13 @@ begin
   if auth.uid() is null then
     raise exception 'Not signed in' using errcode = '28000';
   end if;
+  -- Rank 1: lock contacts in id order before cascading deletes so concurrent
+  -- per-contact RPCs follow the same global lock order.
+  perform 1
+    from public.contacts
+    where user_id = auth.uid()
+    order by id
+    for update;
   -- Events, drafts and interaction logs go with their contact (on delete cascade).
   delete from public.contacts where user_id = auth.uid();
   delete from public.user_assets where user_id = auth.uid();
@@ -703,7 +930,7 @@ revoke execute on function public.delete_my_data() from public, anon;
 grant execute on function public.delete_my_data() to authenticated;
 
 -- =============================================================================
--- 11. TABLE ACCESS
+-- 12. TABLE ACCESS
 -- =============================================================================
 -- Projects made since 30 May 2026 give the API roles no access to new tables:
 -- https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically

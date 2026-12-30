@@ -84,4 +84,29 @@ describe('useRealtime', () => {
       ['Realtime subscription failed', { table: 'events', status: 'TIMED_OUT' }],
     ]);
   });
+
+  it('skips subscribing when enabled is false and toggles cleanly', () => {
+    const channel = vi.spyOn(client, 'channel');
+    const removeChannel = vi.spyOn(client, 'removeChannel');
+    const { rerender } = renderHook(({ enabled }) => useRealtime({ table: 'contacts', enabled, filter: 'user_id=eq.u1' }), {
+      initialProps: { enabled: false },
+    });
+    expect(channel).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    expect(channel).toHaveBeenCalledTimes(1);
+
+    rerender({ enabled: false });
+    expect(removeChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards the filter option to postgres_changes', () => {
+    const on = vi.spyOn(RealtimeChannel.prototype, 'on');
+    renderHook(() => useRealtime({ table: 'contacts', filter: 'user_id=eq.u1' }));
+    expect(on).toHaveBeenCalledWith(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'contacts', filter: 'user_id=eq.u1' },
+      expect.any(Function),
+    );
+  });
 });

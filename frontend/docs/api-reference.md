@@ -33,15 +33,15 @@ The newest `limit` logs for one contact, newest first.
 
 ### `log({ contactId, interactionType, platform?, summary?, interactionDate? })`
 
-Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact. The update only moves the date forward, so a back-dated log never moves it back. If the contact update fails the new log is deleted again and an error is returned. If that delete fails too, the log stays and the error is an `InteractionNotSyncedError`.
+Calls the `log_interaction` SQL RPC (requires `database/migrations/0004_lock_order_and_interaction_rpcs.sql` on older projects) in one database transaction. Date defaults to `now()` on the server, blank summaries are trimmed to `null`, non-finite dates or dates more than 5 minutes in the future fail with SQLSTATE `22023`, and `last_interaction_date` only moves forward for non-`NOTE` touchpoints.
 
-- **Returns**: `Promise<SDKResponse<InteractionLog & { previousLastInteractionDate? }>>`. The extra field is the contact's date from before the log; pass it to `remove` as `restoreTo` to undo.
+- **Returns**: `Promise<SDKResponse<InteractionLog>>`.
 
-### `remove(id: string, { restoreTo? })`
+### `remove(id: string)`
 
-Updates the contact, then deletes the log, and puts the contact's date back if the delete fails, so a failed removal can be retried. `last_interaction_date` changes only when it came from this log: it is recomputed from the remaining touchpoints and the date "Mark as sent" saved on the log, or set to null when there are none. A date that is later, or that came from anywhere else, is never moved back. `restoreTo` (the date from before the log) makes it an undo: the newer of that date and the remaining touchpoints is restored.
+Calls the `delete_interaction` SQL RPC in one database transaction. For non-`NOTE` touchpoints, if `contacts.last_interaction_date` equals the removed log's date it restores the newer of the remaining touchpoints and the capped saved previous date (or `null` when none are left), and hands that capped date to sibling logs pointing at the removed date. Deleting a `MESSAGE_SENT` log created by "Mark as sent" leaves the draft `SENT`.
 
-- **Returns**: `Promise<SDKResponse<{ contactId, interactionDate }>>` for the removed log
+- **Returns**: `Promise<SDKResponse<{ contactId, interactionDate }>>` for the removed log.
 
 ## 2. EventsSDK (`src/services/eventsSDK.ts`)
 

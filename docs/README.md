@@ -12,6 +12,7 @@
 - [Engineering decisions and validation limits](engineering-evidence.md), including what was never verified
 - [ADR 0001: helper views run with the caller's rights](adr/0001-helper-views-run-with-caller-rights.md)
 - [ADR 0002: "sent" means the user sent it](adr/0002-sent-means-the-user-sent-it.md)
+- [ADR 0003: consistent lock order, atomic interaction RPCs, and scoped Realtime](adr/0003-consistent-lock-order-and-interaction-rpcs.md)
 - [Trust boundaries](security/THREAT-MODEL.md) · [Security policy](../SECURITY.md)
 
 **Where it is going**
