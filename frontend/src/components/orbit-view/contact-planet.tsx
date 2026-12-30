@@ -56,7 +56,7 @@ export function ContactPlanet({ contact, index, totalContacts, onClick }: Contac
             ? 'border-toxic-rose shadow-neon-rose' 
             : healthColor === 'high'
               ? 'border-cyber-emerald/50'
-              : 'border-moon-dust/30'
+              : 'border-solar-amber/50'
         )}
       >
         {contact.avatarUrl ? (
