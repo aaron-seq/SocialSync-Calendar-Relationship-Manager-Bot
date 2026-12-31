@@ -72,7 +72,7 @@ sequenceDiagram
     Policy-->>SDK: status
     SDK->>DB: insert into message_queue
     DB-->>SDK: Draft Record
-    SDK-->>Bloc: SDKResponse<DraftWithContext>
+    SDK-->>Bloc: SDKResponse of DraftWithContext
     Bloc-->>UI: Update State
 ```
 

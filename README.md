@@ -29,7 +29,7 @@ Your browser opens `http://127.0.0.1:3100` with eight made-up people, their upco
 
 1. On **Orbit**, look at **Reach out today**, then log a catch-up with the check mark beside a name.
 2. In **War Room**, edit a draft, approve it, and choose **Mark as sent**.
-3. In **Contacts**, open that person. The message is in their recent contact.
+3. In **Contacts**, open that person. A **Message sent** entry appears in their recent contact.
 
 The demo keeps its data in memory on your computer, so stopping it (Ctrl+C) resets everything. Only the fonts are loaded from the internet, from Google Fonts.
 
@@ -125,7 +125,7 @@ Checked from each project's README and GitHub metadata on 28 December 2026. All 
 <details>
 <summary><b>The app says "Could not sign in"</b></summary>
 
-If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwise check that the project URL is right and that the project isn't paused in the Supabase dashboard.
+If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwise check that the project URL and `VITE_SUPABASE_ANON_KEY` (publishable/`anon` key, not a secret key) are right and that the project isn't paused in the Supabase dashboard.
 </details>
 
 <details>
