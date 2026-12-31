@@ -10,7 +10,7 @@
  * - All buttons are wired up and functional
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { GlassCard, ClickableGlassCard } from '@/components/ui/glass-card';
@@ -90,6 +90,7 @@ export function Contacts() {
   }));
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | undefined>(undefined);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [contactToDelete, setContactToDelete] = useState<Contact | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -392,8 +393,16 @@ export function Contacts() {
                     )}
 
                     {/* More Button */}
-                    <div className="relative">
+                    <div
+                      className="relative"
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Escape' || openMenuId !== contact.id) return;
+                        setOpenMenuId(null);
+                        menuButton.current?.focus();
+                      }}
+                    >
                       <button 
+                        ref={openMenuId === contact.id ? menuButton : null}
                         aria-label={`More actions for ${contact.fullName}`}
                         className="p-2 rounded-lg hover:bg-white/5 transition-colors"
                         onClick={(e) => {
