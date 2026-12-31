@@ -351,3 +351,51 @@ describe('Contacts page: tag filter and open log panel', () => {
     expect(screen.getByRole('button', { name: 'Log contact with Sam Lee' })).toBeInTheDocument();
   });
 });
+
+describe('Contacts page: row actions menu keyboard', () => {
+  it('closes on Escape from inside the menu and returns focus to that row button', () => {
+    renderPage();
+    const trigger = screen.getByRole('button', { name: 'More actions for Alex Kim' });
+    fireEvent.click(trigger);
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    edit.focus();
+    fireEvent.keyDown(edit, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes on Escape from the open actions button and keeps focus there', () => {
+    renderPage();
+    const trigger = screen.getByRole('button', { name: 'More actions for Alex Kim' });
+    fireEvent.click(trigger);
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('does not close another row menu when Escape is pressed on a different row', () => {
+    renderPage();
+    const firstTrigger = screen.getByRole('button', { name: 'More actions for Alex Kim' });
+    const secondTrigger = screen.getByRole('button', { name: 'More actions for Sam Lee' });
+    fireEvent.click(firstTrigger);
+    secondTrigger.focus();
+    fireEvent.keyDown(secondTrigger, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(secondTrigger).toHaveFocus();
+  });
+
+  it('does not steal focus from a modal dialog when Escape closes it while a row menu is open', async () => {
+    renderPage();
+    const trigger = screen.getByRole('button', { name: 'More actions for Alex Kim' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Contact' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add New Contact' });
+    const closeButton = within(dialog).getByRole('button', { name: 'Close modal' });
+    closeButton.focus();
+    fireEvent.keyDown(closeButton, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(trigger).not.toHaveFocus();
+  });
+});
