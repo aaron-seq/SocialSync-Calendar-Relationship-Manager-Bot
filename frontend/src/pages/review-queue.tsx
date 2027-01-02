@@ -283,7 +283,6 @@ export function ReviewQueue() {
               .map((draft) => (
               <DraftCard
                 key={draft.id}
-                id={draft.id}
                 contactName={draft.contactName}
                 eventType={draft.eventType || 'CUSTOM'}
                 eventName={draft.eventName}

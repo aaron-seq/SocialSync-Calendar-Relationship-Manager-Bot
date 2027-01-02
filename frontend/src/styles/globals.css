@@ -132,10 +132,6 @@
     @apply pointer-events-none;
   }
 
-  .orbit-ring.interactive {
-    @apply pointer-events-auto;
-  }
-
   /* ============================================
      Sticky Glass Headers
      ============================================ */
@@ -145,24 +141,6 @@
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
   }
-
-  /* ============================================
-     Draft Card States
-     ============================================ */
-  .draft-card {
-    @apply glass-card-hover rounded-2xl p-6;
-    @apply transform transition-all duration-300;
-  }
-
-  .draft-card:hover {
-    @apply scale-[1.02];
-  }
-
-  .draft-card.selected {
-    @apply border-neon-violet/50;
-    box-shadow: 0 0 30px rgba(167, 139, 250, 0.2);
-  }
-
 }
 
 /* Utility Layer */

@@ -61,7 +61,7 @@ create table contacts (
     'ALWAYS_AUTO_SEND'
   )) default 'ALWAYS_REVIEW',
   
-  -- Relationship Health Metrics (calculated by AI)
+  -- Relationship Health Metrics (calculated in app code)
   health_score int check (health_score between 0 and 100) default 50,
   last_interaction_date timestamptz,
   ghosting_risk_score float check (ghosting_risk_score between 0 and 1) default 0,
@@ -150,8 +150,8 @@ create index idx_events_type on events(event_type);
 -- ============================================================
 -- 3. INTERACTION LOGS TABLE
 -- ============================================================
--- Memory for Context Engineering - the AI uses this to
--- personalize messages based on conversation history
+-- Touchpoint history for the user. Not sent to the AI
+-- (see frontend/src/services/interactionsSDK.ts).
 -- ============================================================
 
 create table interaction_logs (
@@ -170,11 +170,11 @@ create table interaction_logs (
     'NOTE'
   )),
   
-  -- Content Summary (for AI context)
+  -- Content Summary (kept private; not sent to the AI)
   summary text,                       -- "Discussed marathon training, stressed about knee"
   topics text[],                      -- ['fitness', 'health', 'running']
   
-  -- Sentiment Analysis (populated by AI)
+  -- Sentiment Analysis (currently unused by the app)
   sentiment_score float check (sentiment_score between -1 and 1),
   emotional_tone text,                -- 'happy', 'stressed', 'excited', 'neutral'
   
@@ -214,7 +214,7 @@ create table message_queue (
   generated_gif_query text,           -- Search query for GIF selection
   generated_gif_url text,             -- Selected GIF URL
   ai_rationale text,                  -- Why the bot chose this draft
-  ai_model_used text,                 -- 'claude-4', 'gpt-4', etc.
+  ai_model_used text,                 -- Groq model name or 'fallback-template'
   
   -- Alternative Drafts (for user selection)
   alternative_drafts jsonb,           -- [{content: "...", rationale: "..."}]

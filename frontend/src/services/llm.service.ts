@@ -14,14 +14,14 @@
  * keep the key server-side.
  */
 
-import { logger, startTimer } from '@/lib/logger';
+import { logger } from '@/lib/logger';
 import type { Contact, Event } from '@/types';
 
 // =============================================================================
 // TYPES
 // =============================================================================
 
-export interface LLMConfig {
+interface LLMConfig {
   /** Groq API base URL */
   baseUrl?: string;
   /** Model to use (default: llama-3.3-70b-versatile) */
@@ -34,7 +34,7 @@ export interface LLMConfig {
   apiKey?: string;
 }
 
-export interface DraftGenerationResult {
+interface DraftGenerationResult {
   /** Generated message content */
   content: string;
   /** AI's rationale for the generated content */
@@ -112,8 +112,7 @@ function sanitizeErrorMessage(message: string): string {
  */
 export function buildPrompt(
   contact: Contact,
-  event: Event | null,
-  eventContext?: string
+  event: Event | null
 ): string {
   const relationshipContext = [
     `Name: ${promptData(contact.fullName, MAX_FIELD_CHARS)}${contact.nickname ? ` (nickname: ${promptData(contact.nickname, MAX_FIELD_CHARS)})` : ''}`,
@@ -130,7 +129,7 @@ export function buildPrompt(
     event.originalYear ? `Original Year: ${event.originalYear} (${new Date().getFullYear() - event.originalYear} years)` : '',
     `Significance: ${event.significanceLevel}`,
     event.notes ? `Notes: ${promptData(event.notes, MAX_NOTES_CHARS)}` : '',
-  ].filter(Boolean).join('\n') : eventContext ? `Context: ${promptData(eventContext, MAX_NOTES_CHARS)}` : 'No specific event - general check-in message.';
+  ].filter(Boolean).join('\n') : 'No specific event - general check-in message.';
 
   const toneGuidance = getToneGuidance(contact.relationType, contact.intimacyLevel);
 
@@ -323,14 +322,14 @@ function parseResponse(response: string): { message: string; rationale: string }
   }
 
   const record = parsed as Record<string, unknown>;
-  const message = [record.message, record.content].find(
-    (text): text is string => typeof text === 'string' && text.trim().length > 0
-  );
+  const message = typeof record.message === 'string' && record.message.trim().length > 0
+    ? record.message
+    : undefined;
   if (!message) throw new Error('The model response had no usable message');
 
-  const rationale = [record.rationale, record.reason].find(
-    (text): text is string => typeof text === 'string' && text.trim().length > 0
-  );
+  const rationale = typeof record.rationale === 'string' && record.rationale.trim().length > 0
+    ? record.rationale
+    : undefined;
 
   return {
     message: clip(message, MAX_MESSAGE_CHARS),
@@ -414,7 +413,14 @@ export async function generateDraftContent(
   event: Event | null,
   options?: LLMConfig
 ): Promise<DraftGenerationResult> {
-  const timer = startTimer('llm.generateDraftContent');
+  const startedAt = performance.now();
+  const logDuration = () => {
+    const durationMs = Math.round(performance.now() - startedAt);
+    logger.debug(`llm.generateDraftContent completed in ${durationMs}ms`, {
+      operation: 'llm.generateDraftContent',
+      durationMs,
+    });
+  };
   const definedOptions = Object.fromEntries(
     Object.entries(options ?? {}).filter(([, value]) => value !== undefined && value !== null)
   ) as Partial<LLMConfig>;
@@ -442,7 +448,7 @@ export async function generateDraftContent(
     const response = await callGroq(prompt, config);
     const parsed = parseResponse(response.content);
 
-    timer.end();
+    logDuration();
 
     return {
       content: parsed.message,
@@ -453,7 +459,7 @@ export async function generateDraftContent(
   } catch (error) {
     const safeError = sanitizeErrorMessage((error as Error)?.message ?? '');
     logger.error('Failed to generate draft content', { error: safeError });
-    timer.end();
+    logDuration();
 
     // Fall back to templates on error
     const fallback = generateFallback(contact, event);

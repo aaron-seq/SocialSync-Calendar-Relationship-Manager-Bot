@@ -5,7 +5,6 @@ import { Check, CheckCheck, Edit3, X, Image } from 'lucide-react'
 import { AiRationaleCard } from '@/components/ui/ai-rationale-card'
 
 interface DraftCardProps {
-  id: string
   contactName: string
   contactAvatar?: string
   eventType: string
@@ -62,7 +61,7 @@ export function DraftCard({
       <GlassCard
         variant={isSelected ? 'selected' : 'hover'}
         glow={isSelected ? 'violet' : 'none'}
-        className={cn('draft-card', isSelected && 'selected')}
+        className="p-6 transition-all duration-300"
         onClick={onClick}
         whileHover={{ scale: 1.01 }}
       >

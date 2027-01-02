@@ -1,40 +1,15 @@
-/**
- * Empty State Component
- * 
- * Displays a friendly message when a list or view has no data.
- * Includes an optional call-to-action button.
- * 
- * Why this exists:
- * - Users need guidance when starting with an empty application
- * - Prevents confusion about whether data failed to load
- * - Provides a clear path to adding first items
- */
-
-import { ReactNode } from 'react';
 import { LucideIcon } from 'lucide-react';
 import { GlassCard } from './glass-card';
 import { cn } from '@/lib/utils';
 
 interface EmptyStateProps {
-  /** Icon to display (from lucide-react) */
   icon: LucideIcon;
-  
-  /** Main heading text */
   title: string;
-  
-  /** Descriptive text below the title */
   description: string;
-  
-  /** Optional action button */
   action?: {
     label: string;
     onClick: () => void;
   };
-  
-  /** Optional custom content below the description */
-  children?: ReactNode;
-  
-  /** Optional additional className */
   className?: string;
 }
 
@@ -43,7 +18,6 @@ export function EmptyState({
   title,
   description,
   action,
-  children,
   className,
 }: EmptyStateProps) {
   return (
@@ -68,8 +42,6 @@ export function EmptyState({
           {action.label}
         </button>
       )}
-      
-      {children}
     </GlassCard>
   );
 }

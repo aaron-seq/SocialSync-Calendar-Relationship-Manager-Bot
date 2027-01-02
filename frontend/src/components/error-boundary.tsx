@@ -1,16 +1,3 @@
-/**
- * React Error Boundary
- * 
- * Catches JavaScript errors in child component tree and displays
- * a fallback UI instead of crashing the entire application.
- * 
- * Why Error Boundaries:
- * - Prevents entire app crash from isolated component errors
- * - Provides user-friendly error messages
- * - Enables error reporting to monitoring services
- * - Improves overall application resilience
- */
-
 import { Component, ReactNode } from 'react';
 import { logger } from '@/lib/logger';
 import { GlassCard } from '@/components/ui/glass-card';
@@ -18,7 +5,6 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 interface Props {
   children: ReactNode;
-  fallback?: ReactNode;
 }
 
 interface State {
@@ -27,18 +13,6 @@ interface State {
   errorInfo: React.ErrorInfo | null;
 }
 
-/**
- * Error Boundary component that wraps child components
- * and catches errors during rendering, in lifecycle methods,
- * and in constructors of the whole tree below them.
- * 
- * Usage:
- * ```tsx
- * <ErrorBoundary>
- *   <ComponentThatMightError />
- * </ErrorBoundary>
- * ```
- */
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
@@ -75,12 +49,6 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.hasError) {
-      // Render custom fallback if provided
-      if (this.props.fallback) {
-        return this.props.fallback;
-      }
-
-      // Default fallback UI
       return (
         <div className="min-h-[400px] flex items-center justify-center p-6">
           <GlassCard className="max-w-md p-8 text-center">

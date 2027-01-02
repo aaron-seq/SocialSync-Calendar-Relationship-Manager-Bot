@@ -1,15 +1,5 @@
 /**
- * Structured Logger
- * 
- * Provides consistent logging across the application with:
- * - Log levels (debug, info, warn, error)
- * - Structured context for searchability
- * - Environment-aware output (debug logs only in development)
- * 
- * Why structured logging:
- * - Enables filtering and searching in log aggregators
- * - Provides consistent format for debugging
- * - Separates telemetry intent from implementation
+ * Structured logger (suppresses debug output outside DEV).
  */
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -23,10 +13,6 @@ interface LogEntry {
   context?: LogContext;
 }
 
-/**
- * Determine if we should log at the given level based on environment.
- * In production, we suppress debug logs.
- */
 function shouldLog(level: LogLevel): boolean {
   const isDev = import.meta.env.DEV;
   
@@ -37,9 +23,6 @@ function shouldLog(level: LogLevel): boolean {
   return true;
 }
 
-/**
- * Format a log entry for console output.
- */
 function formatLogEntry(entry: LogEntry): string {
   const contextStr = entry.context 
     ? ` ${JSON.stringify(entry.context)}`
@@ -48,9 +31,6 @@ function formatLogEntry(entry: LogEntry): string {
   return `[${entry.timestamp}] [${entry.level.toUpperCase()}] ${entry.message}${contextStr}`;
 }
 
-/**
- * Core logging function.
- */
 function log(level: LogLevel, message: string, context?: LogContext): void {
   if (!shouldLog(level)) {
     return;
@@ -81,43 +61,9 @@ function log(level: LogLevel, message: string, context?: LogContext): void {
   }
 }
 
-/**
- * Logger interface for application-wide use.
- * 
- * Usage:
- * ```typescript
- * import { logger } from '@/lib/logger';
- * 
- * logger.info('User logged in', { userId: '123' });
- * logger.error('Failed to fetch contacts', { error: err.message, stack: err.stack });
- * ```
- */
 export const logger = {
   debug: (message: string, context?: LogContext) => log('debug', message, context),
   info: (message: string, context?: LogContext) => log('info', message, context),
   warn: (message: string, context?: LogContext) => log('warn', message, context),
   error: (message: string, context?: LogContext) => log('error', message, context),
 };
-
-/**
- * Performance timing utility.
- * Use to measure operation duration for telemetry.
- * 
- * Usage:
- * ```typescript
- * const timer = startTimer('fetchContacts');
- * await fetchContacts();
- * timer.end(); // Logs: "fetchContacts completed in 123ms"
- * ```
- */
-export function startTimer(operation: string) {
-  const start = performance.now();
-  
-  return {
-    end: () => {
-      const duration = Math.round(performance.now() - start);
-      logger.debug(`${operation} completed in ${duration}ms`, { operation, durationMs: duration });
-      return duration;
-    },
-  };
-}

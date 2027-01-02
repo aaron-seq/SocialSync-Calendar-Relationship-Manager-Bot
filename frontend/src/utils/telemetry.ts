@@ -42,4 +42,4 @@ function trackError(error: Error, context: string, properties?: Properties) {
   });
 }
 
-export const telemetry = { track, trackDuration, measure, trackError };
+export const telemetry = { track, measure, trackError };

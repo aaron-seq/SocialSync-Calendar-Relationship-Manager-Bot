@@ -9,7 +9,6 @@ import { describe, it, expect } from 'vitest';
 import {
   countCriticalContacts,
   calculateAverageHealth,
-  sortContacts,
 } from '@/bloc/contacts/contacts.bloc';
 import type { Contact } from '@/types';
 
@@ -87,46 +86,5 @@ describe('calculateAverageHealth', () => {
     const result = calculateAverageHealth([mockContact]);
     
     expect(result).toBe(75);
-  });
-});
-
-// =============================================================================
-// TESTS: sortContacts
-// =============================================================================
-
-describe('sortContacts', () => {
-  it('should sort by name ascending', () => {
-    const result = sortContacts(mockContacts, 'name', 'asc');
-    
-    expect(result[0].fullName).toBe('Alice');
-    expect(result[3].fullName).toBe('Diana');
-  });
-
-  it('should sort by name descending', () => {
-    const result = sortContacts(mockContacts, 'name', 'desc');
-    
-    expect(result[0].fullName).toBe('Diana');
-    expect(result[3].fullName).toBe('Alice');
-  });
-
-  it('should sort by health ascending', () => {
-    const result = sortContacts(mockContacts, 'health', 'asc');
-    
-    expect(result[0].healthScore).toBe(30);
-    expect(result[3].healthScore).toBe(85);
-  });
-
-  it('should sort by health descending', () => {
-    const result = sortContacts(mockContacts, 'health', 'desc');
-    
-    expect(result[0].healthScore).toBe(85);
-    expect(result[3].healthScore).toBe(30);
-  });
-
-  it('should not mutate original array', () => {
-    const original = [...mockContacts];
-    sortContacts(mockContacts, 'health', 'desc');
-    
-    expect(mockContacts).toEqual(original);
   });
 });

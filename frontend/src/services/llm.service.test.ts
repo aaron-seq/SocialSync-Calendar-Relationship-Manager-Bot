@@ -73,11 +73,6 @@ describe('buildPrompt', () => {
     expect(prompt).toContain('1992');
   });
 
-  it('should include custom context when provided instead of event', () => {
-    const prompt = buildPrompt(mockContact, null, 'Congratulations on the new job');
-    expect(prompt).toContain('Congratulations on the new job');
-  });
-
   it('should keep tags out of the prompt', () => {
     const prompt = buildPrompt({ ...mockContact, tags: ['private-tag-xyz'] }, null);
     expect(prompt).not.toContain('private-tag-xyz');

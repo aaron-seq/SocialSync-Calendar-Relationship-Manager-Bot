@@ -38,12 +38,6 @@ interface EventFormProps {
   
   /** Available contacts for selection */
   contacts: Contact[];
-  
-  /** Optional pre-selected contact ID */
-  defaultContactId?: string;
-  
-  /** Optional event to edit (creates new if not provided) */
-  editEvent?: Event;
 }
 
 const EVENT_TYPES: { value: EventType; label: string; icon: typeof Gift }[] = [
@@ -78,16 +72,12 @@ const AUTOMATION_OVERRIDES: { value: AutomationOverride; label: string; descript
   { value: 'FORCE_AUTO', label: 'Skip Review', description: 'AI drafts for this event go straight to Approved; nothing is sent' },
 ];
 
-export function EventForm({ 
-  isOpen, 
-  onClose, 
-  onSubmit, 
+export function EventForm({
+  isOpen,
+  onClose,
+  onSubmit,
   contacts,
-  defaultContactId,
-  editEvent 
 }: EventFormProps) {
-  const isEditing = Boolean(editEvent);
-  
   // Form state
   const [contactId, setContactId] = useState('');
   const [eventType, setEventType] = useState<EventType>('BIRTHDAY');
@@ -103,37 +93,24 @@ export function EventForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Reset form when modal opens/closes or editEvent changes
+  // Reset form when modal opens
   useEffect(() => {
     if (isOpen) {
       setIsSubmitting(false);
-      if (editEvent) {
-        setContactId(editEvent.contactId);
-        setEventType(editEvent.eventType);
-        setEventName(editEvent.eventName || '');
-        setEventDate(editEvent.eventDate);
-        setOriginalYear(editEvent.originalYear || '');
-        setRecurrenceRule(editEvent.recurrenceRule);
-        setSignificanceLevel(editEvent.significanceLevel);
-        setAutomationOverride(editEvent.automationOverride);
-        setReminderDays(editEvent.reminderDaysBefore);
-        setNotes(editEvent.notes || '');
-      } else {
-        setContactId(defaultContactId || '');
-        setEventType('BIRTHDAY');
-        setEventName('');
-        setEventDate('');
-        setOriginalYear('');
-        setRecurrenceRule('YEARLY');
-        setSignificanceLevel('MEDIUM');
-        setAutomationOverride('USE_CONTACT_DEFAULT');
-        setReminderDays([1, 7]);
-        setNotes('');
-      }
+      setContactId('');
+      setEventType('BIRTHDAY');
+      setEventName('');
+      setEventDate('');
+      setOriginalYear('');
+      setRecurrenceRule('YEARLY');
+      setSignificanceLevel('MEDIUM');
+      setAutomationOverride('USE_CONTACT_DEFAULT');
+      setReminderDays([1, 7]);
+      setNotes('');
       setErrors({});
       setSubmitError(null);
     }
-  }, [isOpen, editEvent, defaultContactId]);
+  }, [isOpen]);
 
   const validate = (): boolean => {
     const newErrors: { contactId?: string; eventDate?: string } = {};
@@ -185,7 +162,7 @@ export function EventForm({
         notes: notes.trim() || undefined,
       };
       
-      logger.info(isEditing ? 'Updating event' : 'Creating event', { eventType, contactId });
+      logger.info('Creating event', { eventType, contactId });
       await onSubmit(eventData);
       onClose();
     } catch (error) {
@@ -201,7 +178,7 @@ export function EventForm({
       isOpen={isOpen}
       // Closing mid-save would let a late result close or mislabel a reopened form.
       onClose={isSubmitting ? () => {} : onClose}
-      title={isEditing ? 'Edit Event' : 'Add New Event'}
+      title="Add New Event"
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-6">
@@ -454,7 +431,7 @@ export function EventForm({
             className="flex-1 btn-neon-solid"
             disabled={isSubmitting || contacts.length === 0}
           >
-            {isSubmitting ? 'Saving...' : isEditing ? 'Save Changes' : 'Add Event'}
+            {isSubmitting ? 'Saving...' : 'Add Event'}
           </button>
         </div>
       </form>

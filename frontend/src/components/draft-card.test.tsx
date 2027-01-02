@@ -4,7 +4,6 @@ import { DraftCard } from './draft-card';
 
 describe('DraftCard', () => {
   const defaultProps = {
-    id: '1',
     contactName: 'John Doe',
     eventType: 'BIRTHDAY',
     generatedContent: 'Happy Birthday!',

@@ -4,7 +4,6 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
-  darkMode: 'class',
   theme: {
     extend: {
       // ============================================
@@ -39,22 +38,9 @@ export default {
       },
 
       // ============================================
-      // Animation & Transitions
+      // Keyframes (used by globals.css utilities)
       // ============================================
-      animation: {
-        'glow-pulse': 'glow-pulse 2s ease-in-out infinite',
-        'fade-in': 'fade-in 0.5s ease-out',
-        'slide-up': 'slide-up 0.3s ease-out',
-      },
       keyframes: {
-        'glow-pulse': {
-          '0%, 100%': {
-            boxShadow: '0 0 20px rgba(167, 139, 250, 0.3)'
-          },
-          '50%': {
-            boxShadow: '0 0 40px rgba(167, 139, 250, 0.6)'
-          },
-        },
         'fade-in': {
           '0%': { opacity: '0' },
           '100%': { opacity: '1' },

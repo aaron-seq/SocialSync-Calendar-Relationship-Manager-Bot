@@ -109,11 +109,6 @@ export function useEvents() {
     }
   }, [fetchEvents]);
 
-  // No SDK support or caller yet. Fail loudly rather than report a save that never happened.
-  const updateEvent = useCallback(async (_id: string, _updates: Partial<Event>): Promise<never> => {
-    throw new Error('Editing events is not supported yet');
-  }, []);
-
   /**
    * Deletes the event row and with it every occurrence of a recurring event.
    * Pass the base row id (`seriesId`). Resolves `true` on success; rejects with
@@ -132,7 +127,6 @@ export function useEvents() {
     ...state,
     refetch: fetchEvents,
     addEvent,
-    updateEvent,
     deleteEvent
   };
 }

@@ -8,13 +8,7 @@ interface OrbitViewProps {
 }
 
 export function OrbitView({ contacts, onContactClick }: OrbitViewProps) {
-  // Generate orbit rings based on intimacy levels
-  const orbitRings = [
-    { distance: 120, label: 'Inner Circle' },
-    { distance: 200, label: 'Close Friends' },
-    { distance: 280, label: 'Friends' },
-    { distance: 360, label: 'Acquaintances' },
-  ]
+  const orbitRingRadii = [120, 200, 280, 360]
   
   return (
     <div className="relative w-full h-[600px] flex items-center justify-center">
@@ -27,13 +21,13 @@ export function OrbitView({ contacts, onContactClick }: OrbitViewProps) {
       />
       
       {/* Orbit Rings */}
-      {orbitRings.map((ring, i) => (
+      {orbitRingRadii.map((distance, i) => (
         <motion.div
-          key={i}
+          key={distance}
           className="orbit-ring"
           style={{
-            width: ring.distance * 2,
-            height: ring.distance * 2,
+            width: distance * 2,
+            height: distance * 2,
           }}
           initial={{ scale: 0, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
