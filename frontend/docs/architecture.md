@@ -113,8 +113,8 @@ src/
 
 ### BLoC hooks per domain
 
-Each domain (account, contacts, events, interactions, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and the pure helpers it uses, such as `sortContacts` or `getEventsInRange`. This keeps components presentational and lets logic be tested on its own: pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Components do not import `services/`; pages reach data through a bloc. Exceptions: `App.tsx` imports `supabase.service.ts` (session gate) and `llm.service.ts` (`isLLMConfigured`), and `hooks/useRealtime.ts` subscribes to Supabase Realtime.
+Each domain (account, contacts, events, interactions, messages) has one module in `src/bloc/<domain>/` that holds its custom hook and pure helpers (such as `filterContactsByQuery` or `getEventsInRange`). Pure helpers are tested directly, and hooks such as `useMessages` are tested with `renderHook` against a mocked SDK. Layer boundary rules and exceptions live in [CLAUDE.md](../../CLAUDE.md#architecture).
 
 ### Layered approval policy
 
-Approval evaluates event override, then contact default policy, then event significance, and fails closed to review for fallback templates or missing model provenance. See the authoritative rules in [docs/automation_policy.md](../../docs/automation_policy.md) and `src/utils/automation-policy.ts`.
+See the authoritative rules in [docs/automation_policy.md](../../docs/automation_policy.md) and `src/utils/automation-policy.ts`.

@@ -39,7 +39,7 @@ Components must not import from `services/`. Go through a bloc. Exceptions: `App
 
 ## Gotchas
 
-- `llm.service.ts` returns templates when Groq is unconfigured/unavailable, with `success: true` and `modelUsed === 'fallback-template'`. `MessagesSDK` always queues templates for review. Approval rules are in `utils/automation-policy.ts` and `docs/automation_policy.md`; editing an approved draft requires renewed approval. No delivery worker exists.
+- `llm.service.ts` returns templates (`modelUsed === 'fallback-template'`) when Groq is unconfigured/unavailable. Approval rules: `docs/automation_policy.md`. No delivery worker exists.
 - The health score in `relationship-math.ts` is a decay curve tuned by hand. Changing the constants changes every contact's displayed score — update the tests in the same commit.
 - Supabase Row Level Security is defined in `database/schema.sql` (and upgrade migrations under `database/migrations/`), not in app code. A query that returns empty is usually an RLS policy or missing table grant, not a bug in the SDK layer.
 - New queries in `src/services/` should also be supported in `frontend/demo/supabase.ts` so `npm run demo` stays in sync.

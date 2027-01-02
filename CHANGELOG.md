@@ -17,7 +17,7 @@ Changes that people using SocialSync would notice. The format follows [Keep a Ch
 
 - Templates and drafts with missing model provenance always wait for review, and editing an approved draft needs a new approval.
 - Deleting a contact asks first and names what goes with it.
-- Existing Supabase projects need `database/migrations/0001` to `0003`, in order. Projects created since 30 May 2026 from an older `schema.sql` also need the `grant` statement under section 11 of `database/schema.sql`.
+- Existing Supabase projects need `database/migrations/0001` to `0003`, in order. Projects created since 30 May 2026 from an older `schema.sql` also need the `grant` statement under `TABLE ACCESS` at the end of `database/schema.sql`.
 - Editing an existing contact's intimacy slider no longer overwrites its review policy.
 
 ### Fixed
@@ -34,6 +34,6 @@ Changes that people using SocialSync would notice. The format follows [Keep a Ch
 - The app's offline cache no longer stores personal data, and cache cleanup is scoped to `socialsync-*` caches only.
 - Groq error bodies are no longer persisted in `ai_rationale`, model `rationale` values are validated as strings, prompt context is delimited as data, and external images require `https://` with `no-referrer`.
 - The local `npm run demo` server binds to `127.0.0.1`, rejects cross-origin requests, enforces allowed HTTP methods, caps body size, and validates query parameters.
-- Dependencies with known advisories were updated.
+- Updated `jsdom` to 29 (`parse5` 8.1.1) for `GHSA-wp8c-jm64-5g84` (test-only). Open advisories in `minimatch`, `js-yaml`, `@isaacs/nonrecursive-glob-match`, and `ws` are tracked in open draft PR [#81](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/pull/81).
 
 [Unreleased]: https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/commits/feature/production-readiness

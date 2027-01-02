@@ -26,12 +26,10 @@ The demo has no live updates between tabs, so the browser console shows Realtime
 
 ## Code rules
 
-- Keep business logic in a `use[Feature]` hook under `src/bloc/`, not in components.
-- Components must not import from `services/` or the Supabase client. Go through a bloc.
-- Style with Tailwind utility classes and the color tokens in `frontend/tailwind.config.js` (for example `text-neon-violet`, `bg-void-slate`), not raw hex values in components (alpha surface definitions live in `src/styles/globals.css`). Use `cn()` from `@/lib/utils` for conditional classes.
-- Never fail silently: log through `@/lib/logger` and surface the error.
-- Write comments that explain why, not what.
-- Add or update tests for behavior you change.
+Follow the layers, import alias, date, logging, and test-location rules in [CLAUDE.md](CLAUDE.md#conventions). In addition:
+
+- Style with Tailwind utility classes and tokens from `frontend/tailwind.config.js` (no raw hex in components; alpha surfaces live in `src/styles/globals.css`). Use `cn()` from `@/lib/utils` for conditional classes.
+- Write comments that explain why, not what, and add or update tests for behavior you change.
 
 ## Branches
 
@@ -43,34 +41,10 @@ The demo has no live updates between tabs, so the browser console shows Realtime
 
 ## Commits
 
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
+Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, with types `feat`, `fix`, `docs`, `style`, `refactor`, `test`, or `chore`. For example:
 
-```
-<type>(<scope>): <description>
-
-[optional body]
-
-[optional footer]
-```
-
-Types:
-
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation only
-- `style`: Code style (formatting, semicolons)
-- `refactor`: Code change that neither fixes a bug nor adds a feature
-- `test`: Adding or updating tests
-- `chore`: Build process, dependencies, tooling
-
-Examples:
-
-```
-feat(contacts): add health score calculation
-fix(drafts): resolve null pointer in approval flow
-docs(readme): update installation instructions
-test(bloc): add unit tests for automation policy
-```
+- `fix(drafts): keep failed edits open in review queue`
+- `docs(readme): clarify anonymous sign-in setup step`
 
 ## Before opening a pull request
 

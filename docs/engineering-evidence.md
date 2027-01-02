@@ -8,7 +8,7 @@ Why some parts work the way they do, and what has never been checked. Run logs a
 
 **Options.** Patch the one policy branch; centralize the policy in a pure helper and guard each transition in the SDK; or build a database state machine. Patching one branch left reproduced failures in place. A full state machine enforces more but needed a decision about a delivery worker that does not exist.
 
-**Chosen.** A pure policy helper (`utils/automation-policy.ts`) and one conditional update per action that asks for the changed row back and requires exactly one. Templates and drafts without a known model always need review, even with `FORCE_AUTO`. Editing an approved draft returns it to review. The [approval policy](automation_policy.md) has the exact rules.
+**Chosen.** A pure policy helper (`utils/automation-policy.ts`) and conditional SDK updates that require exactly one returned row. Templates and unknown models always wait for review; editing an approved draft returns it to review. Exact rules: [approval policy](automation_policy.md).
 
 **Limits.** Approve, edit and cancel are guarded in the SDK, not in the database, so a direct database client can bypass them.
 

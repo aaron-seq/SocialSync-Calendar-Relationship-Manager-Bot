@@ -39,7 +39,7 @@ The newest `limit` logs for one contact, newest first.
 
 ### `log({ contactId, interactionType, platform?, summary?, interactionDate? })`
 
-Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact. The update only moves the date forward, so a back-dated log never moves it back. If the contact update fails the new log is deleted again and an error is returned. If that delete fails too, the log stays and the error is an `InteractionNotSyncedError`.
+Inserts a log (date defaults to now, blank summary stored as null), then sets `last_interaction_date` to the newest non-`NOTE` `interaction_date` for that contact (moving forward only). If the contact update fails, `replaceLastInteraction` attempts to restore `previousLastInteractionDate` and the new log is deleted; if deleting fails too, the log stays and an `InteractionNotSyncedError` is returned.
 
 - **Returns**: `Promise<SDKResponse<InteractionLog & { previousLastInteractionDate?: string | null }>>`. The extra field is the contact's date from before the log; pass it to `remove` as `restoreTo` to undo.
 
@@ -61,9 +61,7 @@ Fetches events and expands recurring events over both inclusive local calendar d
 
 Creates a new event (one-time or recurring).
 
-- **Params**:
-  - `recurrenceRule`: 'ONCE' | 'YEARLY' | 'MONTHLY' | 'WEEKLY'
-  - `reminderDaysBefore`: number[]
+- **Params**: `contactId`, `eventType`, `eventDate`, optional `eventName`, `originalYear`, `reminderDaysBefore`, `notes`, and defaults `recurrenceRule` (`'YEARLY'`), `significanceLevel` (`'MEDIUM'`), `automationOverride` (`'USE_CONTACT_DEFAULT'`).
 
 ### `deleteEvent(id)`
 
@@ -88,7 +86,7 @@ Fetches all drafts with status `WAITING_FOR_REVIEW` or `APPROVED_WAITING`.
 
 ### `approveDraft(draftId, updatedAt)`, `updateDraft(draftId, content)`, `rejectDraft(draftId)`
 
-See [Queue actions](../../docs/automation_policy.md#queue-actions) for allowed state transitions, optimistic `updatedAt` approval checks, and concurrency limits.
+`updateDraft` returns `Promise<SDKResponse<{ updatedAt: string }>>` for passing to `approveDraft`. See [Queue actions](../../docs/automation_policy.md#queue-actions) for allowed state transitions and concurrency limits.
 
 ### `markSent(draftId)`, `undoMarkSent(draftId)`
 
@@ -106,7 +104,7 @@ Deletes all of those rows in one database transaction (`delete_my_data`, from `d
 
 ## Data Types (excerpts)
 
-Full definitions for `Contact`, `Event`, `EventWithContact`, `InteractionLog`, `DraftWithContext`, and `AccountExport` live in [`src/types/index.ts`](../src/types/index.ts).
+Full definitions for `Contact`, `Event`, `EventWithContact`, `InteractionLog`, and `DraftWithContext` live in [`src/types/index.ts`](../src/types/index.ts); `AccountExport` lives in [`src/services/accountSDK.ts`](../src/services/accountSDK.ts).
 
 ### `Contact`
 

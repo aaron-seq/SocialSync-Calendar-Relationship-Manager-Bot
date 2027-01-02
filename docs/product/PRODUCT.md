@@ -1,13 +1,13 @@
 # SocialSync product brief
 
-SocialSync gives people a calendar for personal occasions and a queue for reviewing check-in drafts. A draft can be edited, approved, or cancelled. Approval records the review decision. Usage, adoption, and willingness to pay are unknown.
+SocialSync gives people a calendar for personal occasions and a queue for reviewing check-in drafts. A draft can be edited, approved, or cancelled; approval records the review decision. Adoption, time saved, and willingness to pay are unmeasured.
 
 | Audience | Job | Evidence |
 | --- | --- | --- |
-| Individuals keeping up with personal contacts | See the right occasion date and decide how to reconnect | Weak for SocialSync demand. The calendar and draft queue show intended use. Comparable reminder reports provide moderate evidence that dates and visibility matter in this category. [Research](GAP-AUDIT.md) |
-| Maintainers and operators | Install from the lockfile, validate behavior, and understand which data and deployment controls need verification | Moderate, based on reproducible install and CI output and the tracked service boundary work. |
+| Individuals keeping up with contacts | See the right occasion date and decide how to reconnect | Weak for SocialSync demand; moderate category signal from comparable reminder issues ([Research](GAP-AUDIT.md)) |
+| Maintainers and operators | Install from lockfile, validate behavior, track unverified controls | Moderate (reproducible `npm ci`, CI checks, tracked boundary issues) |
 
-Contacts whose information is stored are affected by privacy decisions. Supabase provides identity and persistence, and optional Groq generation receives draft context. Live provider and tenant behavior need separate validation. [Threat model](../security/THREAT-MODEL.md)
+Stored contact records carry privacy impact. Supabase handles identity and persistence; optional Groq receives draft context. Live provider/tenant checks are pending ([Threat model](../security/THREAT-MODEL.md)).
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Contacts whose information is stored are affected by privacy decisions. Supabase
 | `NFR-03` | Reproducible `npm ci` + CI checks with SHA-pinned Actions | Enforced in CI |
 | `NFR-04` | Paginated list reads (`count: 'exact'`) and optimistic concurrency checks | Tracked in [#65](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/65) |
 | `NFR-05` | Keyboard, focus, contrast, and small-screen usability baseline | Tracked in [#46](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/46) ([#54](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/54)–[#58](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/58)) |
-| `SR-01` | Tenant isolation via RLS, `security_invoker` views, and §11 grants | Local Postgres CI; live Supabase check pending ([#7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7)) |
+| `SR-01` | Tenant isolation via RLS, `security_invoker` views, and `TABLE ACCESS` grants | Local Postgres CI; live Supabase pending ([#7](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/7)) |
 | `SR-02` | No provider API key in deployed browser bundles | Blocked on [#5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5) |
 | `SR-03` | Prompt-data minimization (`interaction_logs.summary` excluded; opt-in draft notes deferred to ROADMAP "Later") | Implemented (`interactionsSDK.ts`, `llm.service.ts`) |
 | `SR-04` | Service worker caches only allowlisted same-origin assets; validates push payloads | Implemented (`frontend/public/sw.js`) |
@@ -48,4 +48,4 @@ SocialSync does not send messages. The strongest case for sending automatically 
 
 ## Measuring
 
-Success is the right occasion on the right day and an app that keeps working when notifications, the network or the model provider do not. The repository checks this with fixtures. Adoption and time saved are unmeasured.
+Success is the right occasion on the right day and graceful degradation when notifications, the network, or Groq fail—currently checked only with fixtures.
