@@ -103,13 +103,14 @@ describe('Contacts page: touchpoint log', () => {
     expect(within(timelineList).getByText('Call')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Call on 15 Jun 2026' }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith('l1'));
     expect(await screen.findByText('Contact log deleted')).toBeInTheDocument();
+    expect(remove).toHaveBeenCalledWith('l1');
 
     expect(screen.getByText('Message sent via SMS, today')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add type or note' }));
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'MEETING' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save log' }));
+    expect(await screen.findByText(/Logged/)).toBeInTheDocument();
     expect(quickLog).toHaveBeenCalledWith(base, { interactionType: 'MEETING', summary: undefined });
   });
 });
@@ -304,7 +305,7 @@ describe('Contacts page: deleting a contact', () => {
 });
 
 describe('Contacts page: failures', () => {
-  it('shows the load error with Retry instead of an empty network', () => {
+  it('shows the load error with Retry instead of an empty network', async () => {
     vi.mocked(useContacts).mockReturnValue({ ...useContacts(), contacts: [], error: 'offline' });
     renderPage();
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load contacts: offline');
@@ -312,6 +313,7 @@ describe('Contacts page: failures', () => {
     expect(screen.queryByText(/in your network/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
   });
 
   it('shows why a draft could not be generated', async () => {
@@ -320,6 +322,28 @@ describe('Contacts page: failures', () => {
     fireEvent.click(screen.getByText('Alex Kim'));
     fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
     expect(await screen.findByText('The draft could not be saved')).toBeInTheDocument();
+  });
+
+  it('cancels the redirect timer when unmounted after generating a draft', async () => {
+    const setSpy = vi.spyOn(globalThis, 'setTimeout');
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      generateDraft.mockResolvedValue(undefined);
+      const { unmount } = renderPage();
+      fireEvent.click(screen.getByText('Alex Kim'));
+      fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+      expect(await screen.findByText('Draft created! Redirecting to War Room...')).toBeInTheDocument();
+
+      const redirectCallIndex = setSpy.mock.calls.findIndex(([, delay]) => delay === 1000);
+      expect(redirectCallIndex).toBeGreaterThanOrEqual(0);
+      const redirectTimerId = setSpy.mock.results[redirectCallIndex]?.value;
+
+      unmount();
+      expect(clearSpy).toHaveBeenCalledWith(redirectTimerId);
+    } finally {
+      setSpy.mockRestore();
+      clearSpy.mockRestore();
+    }
   });
 });
 

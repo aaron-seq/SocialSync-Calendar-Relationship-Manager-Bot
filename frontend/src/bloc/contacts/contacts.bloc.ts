@@ -55,29 +55,6 @@ export function calculateAverageHealth(contacts: Contact[]): number {
   return Math.round(total / contacts.length);
 }
 
-export function sortContacts(
-  contacts: Contact[],
-  field: 'name' | 'health' | 'intimacy',
-  direction: 'asc' | 'desc' = 'asc'
-): Contact[] {
-  const sorted = [...contacts].sort((a, b) => {
-    let comparison = 0;
-    switch (field) {
-      case 'name':
-        comparison = a.fullName.localeCompare(b.fullName);
-        break;
-      case 'health':
-        comparison = a.healthScore - b.healthScore;
-        break;
-      case 'intimacy':
-        comparison = a.intimacyLevel - b.intimacyLevel;
-        break;
-    }
-    return direction === 'asc' ? comparison : -comparison;
-  });
-  return sorted;
-}
-
 // =============================================================================
 // REACT HOOKS
 // =============================================================================

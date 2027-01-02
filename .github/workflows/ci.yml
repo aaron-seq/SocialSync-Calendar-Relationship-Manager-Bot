@@ -2,8 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feature/**', 'codex/**']
+    branches: [main, 'feature/**']
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -12,6 +16,7 @@ jobs:
   lint-and-typecheck:
     name: Lint & Type Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout
@@ -41,6 +46,7 @@ jobs:
   test:
     name: Unit Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout
@@ -63,6 +69,19 @@ jobs:
         working-directory: frontend
         run: npm run test:coverage -- --reporter=verbose
 
+      - name: Run date and reminder tests in three time zones
+        working-directory: frontend
+        run: |
+          rc=0
+          for zone in UTC Asia/Kolkata America/Los_Angeles; do
+            echo "::group::TZ=$zone"
+            if ! TZ="$zone" npm test -- src/utils/date-logic.test.ts src/bloc/events src/pages/calendar.integration.test.tsx src/hooks/useReminders.test.ts; then
+              rc=1
+            fi
+            echo "::endgroup::"
+          done
+          exit "$rc"
+
       - name: Upload coverage report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -74,6 +93,7 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [lint-and-typecheck, test]
 
     steps:
@@ -102,11 +122,13 @@ jobs:
         with:
           name: dist
           path: frontend/dist
+          if-no-files-found: error
           retention-days: 7
 
   database:
     name: Database RLS smoke test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout

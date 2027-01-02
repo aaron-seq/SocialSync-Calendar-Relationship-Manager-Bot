@@ -11,7 +11,7 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      // tsc --noEmit already reports unused code; keep lint focused on hook bugs.
+      // tsc --noEmit flags unused locals/parameters; eslint also enforces unused-var conventions.
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'off',
     },

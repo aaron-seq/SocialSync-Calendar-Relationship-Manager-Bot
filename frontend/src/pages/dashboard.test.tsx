@@ -57,7 +57,7 @@ function mockDrafts(error: string | null = null, isLoading = false) {
 function mockEvents(events: EventWithContact[], error: string | null = null) {
   vi.mocked(useEvents).mockReturnValue({
     events, isLoading: false, error, refetch: refetchEvents,
-    addEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+    addEvent: vi.fn(), deleteEvent: vi.fn(),
   });
 }
 
@@ -112,6 +112,8 @@ describe('Dashboard when contacts or drafts fail to load', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Could not load contacts: Network error');
+    expect(screen.queryAllByText('N/A')).toHaveLength(0);
+    expect(screen.getAllByText('–').length).toBeGreaterThanOrEqual(3);
     for (const goodNews of [
       'All relationships healthy', 'Add contacts to start', 'Add contacts to track', 'No contacts yet', '0 contacts', /Nobody is due/,
     ]) {
@@ -173,6 +175,22 @@ describe('Dashboard: Generate Draft', () => {
 
     expect(await screen.findByText('Contact not found')).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveValue('c6');
+  });
+
+  it('keeps the dialog open and disables close controls while generating', () => {
+    vi.mocked(useDrafts).mockReturnValue({
+      drafts: [], isLoading: false, isGenerating: true, error: null, refetch: refetchDrafts, generateDraft,
+      approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(), markSent: vi.fn(), undoMarkSent: vi.fn(),
+    });
+    renderDashboard();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Draft' }));
+    const closeBtn = screen.getByRole('button', { name: 'Close modal' });
+    const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
+    expect(closeBtn).toBeDisabled();
+    expect(cancelBtn).toBeDisabled();
+    fireEvent.click(closeBtn);
+    fireEvent.click(cancelBtn);
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
   });
 });
 

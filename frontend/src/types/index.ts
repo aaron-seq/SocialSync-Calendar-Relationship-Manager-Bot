@@ -1,13 +1,5 @@
 /**
- * SocialSync Type Definitions
- * 
- * Centralized TypeScript interfaces following the principle of
- * single source of truth for data structures across the application.
- * 
- * Why centralized types:
- * - Ensures consistency between UI components and API responses
- * - Makes refactoring safer with compile-time checks
- * - Provides documentation for data structures
+ * Shared domain and API types for SocialSync.
  */
 
 // =============================================================================

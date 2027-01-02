@@ -45,6 +45,7 @@ VITE_GROQ_API_KEY=gsk_...        # optional`}
         <ol className="text-sm text-moon-dust space-y-2 list-decimal list-inside">
           <li>Create a project at supabase.com</li>
           <li>Run <code className="text-starlight">database/schema.sql</code> in the SQL Editor</li>
+          <li>Enable <strong className="text-starlight">Anonymous sign-ins</strong> under Authentication &rarr; Sign In / Providers</li>
           <li>Copy the URL and publishable key from the Connect dialog</li>
         </ol>
 
@@ -133,8 +134,8 @@ function SignInProblem({ error, connect }: { error: ApiError; connect: (startFre
         )}
         {!lost && error.code !== 'ANONYMOUS_DISABLED' && (
           <p className="text-moon-dust mb-4">
-            The sign-in service could not be reached. Nothing was changed. Check your
-            connection and try again.
+            The sign-in service could not be reached or rejected the project key. Nothing was
+            changed. Check your connection, project URL, and <code className="text-starlight">VITE_SUPABASE_ANON_KEY</code>, then try again.
           </p>
         )}
         <pre className="p-3 rounded-lg bg-void-slate/60 text-xs font-mono text-toxic-rose overflow-x-auto mb-5">

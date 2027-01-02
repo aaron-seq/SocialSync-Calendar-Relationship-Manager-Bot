@@ -6,6 +6,7 @@
 - [API reference](../frontend/docs/api-reference.md): the services and their types
 - [Draft approval policy](automation_policy.md): when a draft needs review
 - [Contributing](../CONTRIBUTING.md): setup, code rules and pull requests
+- [Agent and quick-reference guide](../CLAUDE.md): commands, layers, conventions and gotchas
 
 **Why it is the way it is**
 

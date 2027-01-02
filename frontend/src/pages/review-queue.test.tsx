@@ -30,7 +30,7 @@ describe('ReviewQueue', () => {
     });
   });
 
-  it('shows a load failure and offers retry instead of an empty queue', () => {
+  it('shows a load failure and offers retry instead of an empty queue', async () => {
     vi.mocked(useDrafts).mockReturnValue({ ...useDrafts(), drafts: [], error: 'Database unavailable' });
     render(<ReviewQueue />);
     expect(screen.getByRole('alert')).toHaveTextContent('Database unavailable');
@@ -39,6 +39,7 @@ describe('ReviewQueue', () => {
     expect(screen.getByText('– Pending')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refetch).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeEnabled();
   });
 
   it('does not say all caught up while the queue could not be refreshed', () => {
@@ -124,6 +125,7 @@ describe('ReviewQueue', () => {
       rejectDraft.mockImplementation(() => new Promise<void>(() => {}));
       fireEvent.click(screen.getByRole('button', { name: 'Cancel draft' }));
       fireEvent.click(undo);
+      expect(await screen.findByText('No longer marked as sent. Contact log removed.')).toBeInTheDocument();
       expect(undoMarkSent).toHaveBeenCalledOnce();
     });
 

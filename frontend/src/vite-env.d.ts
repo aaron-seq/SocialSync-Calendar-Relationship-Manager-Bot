@@ -13,11 +13,14 @@
  */
 
 interface ImportMetaEnv {
-  /** Supabase project URL - required for production database access */
+  /** Supabase project URL - required for database access */
   readonly VITE_SUPABASE_URL: string;
-  
-  /** Supabase anonymous key - used for unauthenticated RLS access */
+
+  /** Supabase publishable/anon key - used with anonymous sign-in and RLS */
   readonly VITE_SUPABASE_ANON_KEY: string;
+
+  /** Optional Groq API key (inlined into client bundle; local use only until #5) */
+  readonly VITE_GROQ_API_KEY?: string;
   
   /** True when running in development mode (npm run dev) */
   readonly DEV: boolean;

@@ -26,12 +26,10 @@ The demo has no live updates between tabs, so the browser console shows Realtime
 
 ## Code rules
 
-- Keep business logic in a `use[Feature]` hook under `src/bloc/`, not in components.
-- Components must not import from `services/` or the Supabase client. Go through a bloc.
-- Style with Tailwind utility classes and the color tokens in `frontend/tailwind.config.js` (for example `text-neon-violet`, `bg-void-slate`), not raw hex values. Use `cn()` from `@/lib/utils` for conditional classes.
-- Never fail silently: log through `@/lib/logger` and surface the error.
-- Write comments that explain why, not what.
-- Add or update tests for behavior you change.
+Follow the layers, import alias, date, logging, and test-location rules in [CLAUDE.md](CLAUDE.md#conventions). In addition:
+
+- Style with Tailwind utility classes and tokens from `frontend/tailwind.config.js` (no raw hex in components; alpha surfaces live in `src/styles/globals.css`). Use `cn()` from `@/lib/utils` for conditional classes.
+- Write comments that explain why, not what, and add or update tests for behavior you change.
 
 ## Branches
 
@@ -43,34 +41,10 @@ The demo has no live updates between tabs, so the browser console shows Realtime
 
 ## Commits
 
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
+Use [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, with types `feat`, `fix`, `docs`, `style`, `refactor`, `test`, or `chore`. For example:
 
-```
-<type>(<scope>): <description>
-
-[optional body]
-
-[optional footer]
-```
-
-Types:
-
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation only
-- `style`: Code style (formatting, semicolons)
-- `refactor`: Code change that neither fixes a bug nor adds a feature
-- `test`: Adding or updating tests
-- `chore`: Build process, dependencies, tooling
-
-Examples:
-
-```
-feat(contacts): add health score calculation
-fix(drafts): resolve null pointer in approval flow
-docs(readme): update installation instructions
-test(bloc): add unit tests for automation policy
-```
+- `fix(drafts): keep failed edits open in review queue`
+- `docs(readme): clarify anonymous sign-in setup step`
 
 ## Before opening a pull request
 
@@ -84,7 +58,7 @@ test(bloc): add unit tests for automation policy
    npm run build
    ```
 
-   If tests time out on a slow or busy computer, give them fewer workers: `npm test -- --maxWorkers=2`.
+   If tests time out on a slow or busy computer, give them fewer workers: `npm test -- --maxWorkers=2`. CI also runs date and reminder tests in `UTC`, `Asia/Kolkata`, and `America/Los_Angeles` (see [engineering decisions](docs/engineering-evidence.md#recurring-dates)).
 
    If you add a query to `src/services` that `npm run demo` can't answer, extend [`frontend/demo/supabase.ts`](frontend/demo/supabase.ts). For schema changes, also run the database test. CI runs it for you, so this is optional. On Linux or macOS, from the repository root, as a user that isn't root:
 

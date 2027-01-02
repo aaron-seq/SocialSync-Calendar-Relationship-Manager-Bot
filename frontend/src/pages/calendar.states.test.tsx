@@ -27,7 +27,7 @@ const refetchContacts = vi.fn();
 function renderCalendar(events: EventWithContact[], error: string | null = null) {
   vi.mocked(useEvents).mockReturnValue({
     events, isLoading: false, error, refetch: refetchEvents,
-    addEvent: vi.fn(), updateEvent: vi.fn(), deleteEvent: vi.fn(),
+    addEvent: vi.fn(), deleteEvent: vi.fn(),
   });
   return render(<Calendar />);
 }

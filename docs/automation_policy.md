@@ -1,6 +1,6 @@
 # Draft approval policy
 
-`MessagesSDK.generateDraft(contactId, eventId?)` evaluates [determineDraftStatus](../frontend/src/utils/automation-policy.ts) before inserting a draft. `APPROVED_WAITING` means approved queue state; no delivery worker or cron job is implemented here. The app never sends a message: `SENT` means the user confirmed that they sent it themselves ([ADR 2](adr/0002-sent-means-the-user-sent-it.md)).
+`MessagesSDK.generateDraft(contactId, eventId?)` evaluates [determineDraftStatus](../frontend/src/utils/automation-policy.ts) before inserting a draft. `APPROVED_WAITING` means approved queue state; no delivery worker or cron job is implemented here. The app never sends a message: `SENT` means the user confirmed that they sent it themselves ([ADR 0002](adr/0002-sent-means-the-user-sent-it.md)).
 
 ## Generation rules
 
@@ -19,9 +19,7 @@ For model-generated content, evaluate in order:
 
 Unknown/null values at an evaluated decision level require review. An ad-hoc check-in has no event significance, so `AUTO_SEND_LOW_RISK` requires review. With no event, `ALWAYS_AUTO_SEND` still approves model-generated content.
 
-For example, a `FORCE_REVIEW` promotion requires review even when the contact defaults to automatic approval. A model-generated birthday with `USE_CONTACT_DEFAULT`, `AUTO_SEND_LOW_RISK`, and `MEDIUM` significance is approved. The same birthday generated from a fallback template requires review.
-
-A model reply that is not valid JSON, or has no text in `message` or `content`, is replaced by a fallback template and so requires review.
+A model reply that is not valid JSON, or has no nonblank text in `message`, is replaced by a fallback template and so requires review.
 
 ## Queue actions
 
@@ -45,4 +43,4 @@ From `frontend/`:
 npm test -- src/services/messagesSDK.test.ts src/utils/automation-policy.test.ts src/bloc/messages/messages.bloc.test.ts src/pages/review-queue.test.tsx src/pages/review-queue.integration.test.tsx src/components/draft-card.test.tsx
 ```
 
-`bash database/tests/rls-smoke.sh` tests the two functions and the policies on a local Postgres. The SDK tests cover all 27 combinations of event override, contact policy, and significance using the real Supabase query builder with mocked HTTP. The `/review` integration test exercises approval, two edits, reapproval, and cancellation through the page and BLoC. [Evidence and limits](engineering-evidence.md).
+For database RPC and RLS checks (`rls-smoke.sh`), see [CONTRIBUTING.md](../CONTRIBUTING.md#before-opening-a-pull-request). The SDK tests cover all 27 combinations of event override, contact policy, and significance using mocked HTTP; the `/review` integration test covers approve, edit, reapprove, and cancel. [Evidence and limits](engineering-evidence.md).

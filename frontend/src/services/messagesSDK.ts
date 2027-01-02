@@ -136,9 +136,6 @@ export class MessagesSDK {
           healthScore: ContactsSDK.mapDatabaseToContact(row.contacts).healthScore,
           eventType: row.events?.event_type,
           eventName: row.events?.event_name,
-          // Explicitly map these fields to ensure frontend gets them
-          aiRationale: row.ai_rationale,
-          generatedGifUrl: row.generated_gif_url
         }));
 
         return { success: true, data: drafts, error: null };

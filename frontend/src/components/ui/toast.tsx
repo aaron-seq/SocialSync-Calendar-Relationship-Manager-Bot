@@ -1,23 +1,11 @@
-/**
- * Toast Notification Component
- * 
- * Provides user feedback for actions with auto-dismiss.
- * Supports success, error, warning, and info variants.
- * 
- * Why this exists:
- * - Users need immediate feedback on their actions
- * - Consistent notification styling across the application
- * - Non-blocking notifications that don't interrupt workflow
- */
-
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-export type ToastType = 'success' | 'error' | 'warning' | 'info';
+type ToastType = 'success' | 'error' | 'warning' | 'info';
 
-export interface Toast {
+interface Toast {
   id: string;
   type: ToastType;
   message: string;
@@ -112,28 +100,18 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
   );
 }
 
-/**
- * Hook for managing toast notifications.
- * 
- * Usage:
- * ```typescript
- * const { toasts, addToast, dismissToast } = useToasts();
- * 
- * addToast({ type: 'success', message: 'Contact saved!' });
- * ```
- */
 export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const addToast = (toast: Omit<Toast, 'id'>) => {
+  const addToast = useCallback((toast: Omit<Toast, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     setToasts((prev) => [...prev, { ...toast, id }]);
     return id;
-  };
+  }, []);
 
-  const dismissToast = (id: string) => {
+  const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
   return { toasts, addToast, dismissToast };
 }

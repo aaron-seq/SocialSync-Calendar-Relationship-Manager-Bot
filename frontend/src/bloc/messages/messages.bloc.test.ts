@@ -6,7 +6,7 @@ import type { DraftWithContext } from '@/types';
 
 vi.mock('@/services/messagesSDK', () => ({ MessagesSDK: {
   getPendingDrafts: vi.fn(), approveDraft: vi.fn(), updateDraft: vi.fn(), rejectDraft: vi.fn(),
-  markSent: vi.fn(), undoMarkSent: vi.fn(),
+  markSent: vi.fn(), undoMarkSent: vi.fn(), generateDraft: vi.fn(),
 } }));
 vi.mock('@/hooks/useRealtime', () => ({ useRealtime: vi.fn() }));
 
@@ -101,4 +101,28 @@ it('takes a draft marked as sent out of the queue, and puts it back on undo', as
   await act(async () => { await result.current.undoMarkSent(draft.id); });
   expect(MessagesSDK.undoMarkSent).toHaveBeenCalledWith(draft.id);
   expect(result.current.drafts).toEqual([draft]);
+});
+
+it('keeps isGenerating true during background refetch and deduplicates a generated draft', async () => {
+  const newDraft: DraftWithContext = { ...draft, id: 'draft-2', status: 'WAITING_FOR_REVIEW' };
+  let finishGenerate!: (v: { success: true; data: DraftWithContext; error: null }) => void;
+  vi.mocked(MessagesSDK.getPendingDrafts)
+    .mockResolvedValueOnce({ success: true, data: [draft], error: null })
+    .mockResolvedValueOnce({ success: true, data: [newDraft, draft], error: null });
+  vi.mocked(MessagesSDK.generateDraft).mockImplementationOnce(
+    () => new Promise(resolve => { finishGenerate = resolve; })
+  );
+
+  const { result } = renderHook(() => useMessages());
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+  act(() => { void result.current.generateDraft('contact-1'); });
+  expect(result.current.isGenerating).toBe(true);
+
+  await act(async () => { await result.current.refetch(); });
+  expect(result.current.isGenerating).toBe(true);
+
+  await act(async () => { finishGenerate({ success: true, data: newDraft, error: null }); });
+  expect(result.current.isGenerating).toBe(false);
+  expect(result.current.drafts.filter(d => d.id === 'draft-2')).toHaveLength(1);
 });

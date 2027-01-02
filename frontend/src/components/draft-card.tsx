@@ -1,13 +1,12 @@
 import { motion } from 'framer-motion'
 import { GlassCard } from '@/components/ui/glass-card'
-import { cn, getAutomationPolicyStyle } from '@/lib/utils'
+import { cn, getAutomationPolicyStyle, safeImageUrl } from '@/lib/utils'
 import { Check, CheckCheck, Edit3, X, Image } from 'lucide-react'
 import { AiRationaleCard } from '@/components/ui/ai-rationale-card'
 import type { EventType } from '@/types'
 import { EVENT_TYPE_LABELS } from '@/utils/event-labels'
 
 interface DraftCardProps {
-  id: string
   contactName: string
   contactAvatar?: string
   eventType: EventType
@@ -48,6 +47,8 @@ export function DraftCard({
   onMarkSent,
   onClick,
 }: DraftCardProps) {
+  const safeAvatarUrl = safeImageUrl(contactAvatar)
+  const safeGifUrl = safeImageUrl(generatedGifUrl)
   const policyStyle = getAutomationPolicyStyle(
     status === 'APPROVED_WAITING' ? 'ALWAYS_AUTO_SEND' : 'ALWAYS_REVIEW'
   )
@@ -62,7 +63,7 @@ export function DraftCard({
       <GlassCard
         variant={isSelected ? 'selected' : 'hover'}
         glow={isSelected ? 'violet' : 'none'}
-        className={cn('draft-card', isSelected && 'selected')}
+        className="p-6 transition-all duration-300"
         onClick={onClick}
         whileHover={{ scale: 1.01 }}
       >
@@ -71,8 +72,8 @@ export function DraftCard({
           <div className="flex items-center gap-3">
             {/* Avatar */}
             <div className="w-12 h-12 rounded-xl bg-gradient-neon flex items-center justify-center overflow-hidden">
-              {contactAvatar ? (
-                <img src={contactAvatar} alt={contactName} className="w-full h-full object-cover" />
+              {safeAvatarUrl ? (
+                <img src={safeAvatarUrl} alt={contactName} referrerPolicy="no-referrer" loading="lazy" className="w-full h-full object-cover" />
               ) : (
                 <span className="text-lg font-bold text-white">
                   {contactName.charAt(0).toUpperCase()}
@@ -105,11 +106,13 @@ export function DraftCard({
           </div>
           
           {/* GIF Preview */}
-          {generatedGifUrl && (
+          {safeGifUrl && (
             <div className="relative rounded-xl overflow-hidden">
               <img 
-                src={generatedGifUrl} 
+                src={safeGifUrl} 
                 alt="Suggested GIF" 
+                referrerPolicy="no-referrer"
+                loading="lazy"
                 className="w-full h-32 object-cover opacity-80"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-void-slate/80 to-transparent" />

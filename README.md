@@ -16,7 +16,7 @@
 
 ## Try the demo
 
-You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22.13 or later in the Node 22 line. You don't need an account or an API key.
+You need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 20.19+, 22.13+, or 24+ (CI runs Node 22; see `engines` in [`frontend/package.json`](frontend/package.json)). You don't need an account or an API key.
 
 ```sh
 git clone https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot.git socialsync
@@ -25,11 +25,11 @@ npm ci
 npm run demo
 ```
 
-Your browser opens `http://localhost:3100` with eight made-up people, their upcoming events and three drafts. Things to try:
+Your browser opens `http://127.0.0.1:3100` with eight made-up people, their upcoming events and three drafts. Things to try:
 
 1. On **Orbit**, look at **Reach out today**, then log a catch-up with the check mark beside a name.
 2. In **War Room**, edit a draft, approve it, and choose **Mark as sent**.
-3. In **Contacts**, open that person. The message is in their recent contact.
+3. In **Contacts**, open that person. A **Message sent** entry appears in their recent contact.
 
 The demo keeps its data in memory on your computer, so stopping it (Ctrl+C) resets everything. Only the fonts are loaded from the internet, from Google Fonts.
 
@@ -69,7 +69,7 @@ You should see an empty Orbit page that says **No contacts yet**. If not, see [T
 > [!WARNING]
 > Never put a secret key (`sb_secret_…` or `service_role`) in `.env`. Everything in that file that starts with `VITE_` ends up in the browser, where anyone who can open your site can read it. That includes the optional `VITE_GROQ_API_KEY`, so use it only on your own computer until [#5](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/5) is done.
 
-A project made from an earlier `schema.sql` needs the files in [`database/migrations`](database/migrations), in order.
+A project made from an earlier `schema.sql` needs the files in [`database/migrations`](database/migrations), in order. Projects created since 30 May 2026 from an older `schema.sql` also need the `grant` statement under `TABLE ACCESS` at the end of [`database/schema.sql`](database/schema.sql).
 
 ## How it works
 
@@ -101,15 +101,7 @@ The demo is enough to work on most of the app, so you can start without a Supaba
 
 ## Compared with similar projects
 
-Taken from each project's README on 23 December 2026. All four are open source and can be self-hosted.
-
-| | SocialSync | [Meerkat CRM](https://github.com/meerkatcrm/meerkat-crm) | [Monica](https://github.com/monicahq/monica) | [PingCRM](https://github.com/sneg55/pingcrm) |
-| --- | --- | --- | --- | --- |
-| Choose it for | A short list of who to contact, with drafts to review | An address book synced with your phone | A detailed record of the people in your life | Networking across email and chat apps |
-| Message drafts | Yes, never sent for you | Not mentioned | No built-in AI | Yes, never sent for you |
-| Reminders when the app is closed | No, [planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/34) | Email | Email and other channels | Not mentioned |
-| Bringing contacts in | By hand, [import planned](https://github.com/aaron-seq/SocialSync-Calendar-Relationship-Manager-Bot/issues/32) | CSV, vCard, CardDAV, Monica | JSON API | Gmail, Telegram, X, WhatsApp, LinkedIn |
-| License | MIT | MIT | AGPL-3.0 | AGPL-3.0 |
+SocialSync focuses on a short overdue list with reviewed drafts and no background sending, runnable locally with `npm run demo` (MIT). For fuller phone-synced address books, long-term relationship logs, or background reminders, compare [Meerkat CRM](https://github.com/meerkatcrm/meerkat-crm) (MIT), [Monica](https://github.com/monicahq/monica) (AGPL-3.0), and [PingCRM](https://github.com/sneg55/pingcrm) (AGPL-3.0, distinct from `inertiajs/pingcrm`) in [landscape research](docs/product/GAP-AUDIT.md).
 
 ## Troubleshooting
 
@@ -122,13 +114,13 @@ Taken from each project's README on 23 December 2026. All four are open source a
 <details>
 <summary><b>The app says "Could not sign in"</b></summary>
 
-If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwise check that the project URL is right and that the project isn't paused in the Supabase dashboard.
+If the message mentions anonymous sign-ins, turn them on (step 3 above). Otherwise check that the project URL and `VITE_SUPABASE_ANON_KEY` (publishable/`anon` key, not a secret key) are right and that the project isn't paused in the Supabase dashboard.
 </details>
 
 <details>
 <summary><b>The app says "permission denied for table contacts"</b></summary>
 
-Your project was set up with an older `schema.sql` that relied on access Supabase no longer gives by default. Open the [SQL editor](https://supabase.com/dashboard/project/_/sql/new) and run the last statement of [`database/schema.sql`](database/schema.sql), the `grant` under "11. TABLE ACCESS".
+Your project was set up with an older `schema.sql` that relied on access Supabase no longer gives by default. Open the [SQL editor](https://supabase.com/dashboard/project/_/sql/new) and run the `grant` statement under `TABLE ACCESS` at the end of [`database/schema.sql`](database/schema.sql).
 </details>
 
 <details>
